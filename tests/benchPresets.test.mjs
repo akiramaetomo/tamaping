@@ -21,10 +21,12 @@ import { DEFAULT_PRESET_START } from '../.test-build/sim/presetStart.js';
 
 const byId = (id) => BENCH_PRESETS.find((preset) => preset.id === id);
 
+const COUNTS = { A: 1000, B: 1000, C: 1000, D: 1000, E: 2000, G: 5000, H: 30, I: 5000, J: 500, K: 2000, L: 5000 };
+
 test('bench presets define the agreed scenes (E is the 2000-dot crowd)', () => {
-  assert.deepEqual(BENCH_PRESETS.map((preset) => preset.id), ['A', 'B', 'C', 'D', 'E']);
+  assert.deepEqual(BENCH_PRESETS.map((preset) => preset.id), ['A', 'B', 'C', 'D', 'E', 'G', 'H', 'I', 'J', 'K', 'L']);
   for (const preset of BENCH_PRESETS) {
-    assert.equal(preset.settings.particleCount, preset.id === 'E' ? 2000 : 1000);
+    assert.equal(preset.settings.particleCount, COUNTS[preset.id]);
     assert.equal(preset.settings.pinnedGroup, null);
     assert.ok(preset.name.startsWith('⏱ '));
   }
@@ -78,6 +80,7 @@ test('bench query parameter accepts known ids case-insensitively', () => {
   assert.equal(id('?bench=B'), 'B');
   assert.equal(id('?bench=c'), 'C');
   assert.equal(id('?bench=%20d%20'), 'D');
+  assert.equal(id('?bench=g'), 'G');
   assert.equal(id('?bench=F'), null);
   assert.equal(id('?bench='), null);
   assert.equal(id(''), null);
@@ -92,4 +95,51 @@ test('?bench=F09 picks a factory preset to measure as it ships', () => {
   assert.equal(pick('?bench=F0'), null);
   assert.equal(pick('?bench=B'), null);
   assert.equal(pick(''), null);
+});
+
+test('benches G, H and I gather in Snap 1 and enter Physical collision in Snap 2', () => {
+  for (const id of ['G', 'H', 'I']) {
+    const { settings } = byId(id);
+    assert.equal(settings.collisionMode, 'independence-overlapping');
+    assert.equal(settings.snapPinned, true);
+    assert.equal(settings.snapshots.length, 4);
+    const [gather, enter, empty3, empty4] = settings.snapshots;
+    assert.equal(gather.collisionMode, 'independence-overlapping');
+    assert.equal(enter.collisionMode, 'collision-physical');
+    assert.equal(empty3, null);
+    assert.equal(empty4, null);
+    // The two slots differ in the model only, and Snap 1 is the bench itself.
+    assert.deepEqual({ ...enter, collisionMode: gather.collisionMode }, gather);
+    assert.equal(gather.particleCount, settings.particleCount);
+  }
+  assert.equal(byId('G').start, undefined);
+  assert.equal(byId('G').settings.gravityStrength, 100);
+  assert.equal(byId('G').settings.particleRadius, 3);
+  assert.equal(byId('I').settings.gravityStrength, 3);
+  assert.equal(byId('I').settings.particleRadius, 8);
+});
+
+test('benches J, K, L draw 500, 2000 and 5000 default-size dots with light physics', () => {
+  for (const [id, count] of [['J', 500], ['K', 2000], ['L', 5000]]) {
+    const { settings } = byId(id);
+    assert.equal(settings.particleCount, count);
+    assert.equal(settings.particleRadius, 8);
+    assert.equal(settings.collisionMode, 'independence-overlapping');
+    assert.equal(settings.gravityMode, 'none');
+  }
+});
+
+test('bench H lays a heavy spiral row and carries its start', () => {
+  const value = benchPresetValue('H');
+  const { settings } = byId('H');
+  assert.equal(settings.collisionMode, 'independence-overlapping');
+  assert.equal(settings.gravityMode, 'none');
+  assert.equal(settings.particleMass, 100);
+  assert.equal(settings.controlBallMass, 0.1);
+  assert.equal(settings.contactRestitution, 0);
+  assert.equal(settings.snapshots[1].collisionMode, 'collision-physical');
+  assert.deepEqual(presetStartForValue(value, []), {
+    formation: 'spiral', ballX: 50, ballY: 40, ballSpeed: 0, particleSpeed: 0,
+  });
+  assert.deepEqual(presetStartForValue(benchPresetValue('B'), []), DEFAULT_PRESET_START);
 });

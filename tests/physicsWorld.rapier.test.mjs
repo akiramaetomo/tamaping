@@ -12,10 +12,9 @@ const WIDTH = 360;
 const HEIGHT = 800;
 const SPEED = 300;
 
-function oneParticleWorld(colliderLayout, contactRestitution, wallRestitution) {
+function oneParticleWorld(contactRestitution, wallRestitution) {
   return new DotpingPhysicsWorld(RAPIER, WIDTH, HEIGHT, {
     ...DEFAULT_SETTINGS,
-    colliderLayout,
     contactRestitution,
     wallRestitution,
     particleCount: 1,
@@ -26,8 +25,8 @@ function oneParticleWorld(colliderLayout, contactRestitution, wallRestitution) {
 }
 
 // Fires one particle at the left wall and returns outgoing / incoming speed.
-function wallReboundRatio(colliderLayout, contactRestitution, wallRestitution) {
-  const world = oneParticleWorld(colliderLayout, contactRestitution, wallRestitution);
+function wallReboundRatio(contactRestitution, wallRestitution) {
+  const world = oneParticleWorld(contactRestitution, wallRestitution);
   world.arrangeParticlesToTargets([{ x: 100, y: HEIGHT / 2, vx: -SPEED, vy: 0 }]);
   for (let index = 0; index < 90; index += 1) {
     world.step(1 / 60);
@@ -35,20 +34,20 @@ function wallReboundRatio(colliderLayout, contactRestitution, wallRestitution) {
   return world.snapshot().particles[0].speed / SPEED;
 }
 
-test('single layout bounces off walls with Wall Bounce, like split', () => {
+// Until 2026-11-28 this was checked against the old two-collider layout
+// (`?cl=split`): split bounced within 0.02 of Wall Bounce and one collider
+// within 0.005 of split. The bound is their sum.
+test('one collider per body bounces off walls with Wall Bounce, whatever Contact Bounce is', () => {
   for (const [contact, wall] of [[0.3, 0.3], [0.3, 1], [1, 0.3], [0, 0.8], [0.9, 0]]) {
-    const split = wallReboundRatio('split', contact, wall);
-    const single = wallReboundRatio('single', contact, wall);
-    assert.ok(Math.abs(split - wall) < 0.02, `split ${contact}/${wall}: ${split}`);
-    assert.ok(Math.abs(single - split) < 0.005, `single ${contact}/${wall}: ${single} vs ${split}`);
+    const ratio = wallReboundRatio(contact, wall);
+    assert.ok(Math.abs(ratio - wall) < 0.025, `${contact}/${wall}: ${ratio}`);
   }
 });
 
-test('single layout keeps Wall Bounce after a runtime bounce change', () => {
-  const world = oneParticleWorld('single', 0.3, 0.3);
+test('one collider per body keeps Wall Bounce after a runtime bounce change', () => {
+  const world = oneParticleWorld(0.3, 0.3);
   world.updateSettings({
     ...DEFAULT_SETTINGS,
-    colliderLayout: 'single',
     contactRestitution: 0.6,
     wallRestitution: 0.9,
     particleCount: 1,
@@ -63,10 +62,9 @@ test('single layout keeps Wall Bounce after a runtime bounce change', () => {
   assert.ok(Math.abs(world.snapshot().particles[0].speed / SPEED - 0.9) < 0.02);
 });
 
-test('single layout uses one collider per body', () => {
+test('every body has one collider', () => {
   // 4 walls + control ball + particles.
-  assert.equal(oneParticleWorld('single', 0.3, 0.3).colliderCount, 6);
-  assert.equal(oneParticleWorld('split', 0.3, 0.3).colliderCount, 8);
+  assert.equal(oneParticleWorld(0.3, 0.3).colliderCount, 6);
 });
 
 // A crowd pulled onto the Ball, laid out without randomness.
@@ -78,6 +76,11 @@ function crowdWorld(overrides = {}) {
     collisionMode: 'collision-physical',
     gravityMode: 'gravity',
     gravityStrength: 3,
+    // The physics time limit (resting dots) and the step split's time cap
+    // follow the machine's speed by design; a goal of 1 fps keeps a busy test
+    // run (all files in parallel) from tripping them, so only the rules are
+    // compared.
+    physicalTargetFps: 1,
     ...overrides,
   });
   world.arrangeParticlesToTargets(Array.from({ length: 200 }, (_, index) => ({

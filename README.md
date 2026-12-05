@@ -70,11 +70,20 @@ gallery of motion and sound ideas:
 - name and flash formations
 - noisy effects and softer viewing presets
 
-Some factory presets begin with an authored formation:
+Each preset has its own way to begin, and selecting it always starts from that
+state:
 
-- `Flash`: starts from a spiral-like particle arrangement.
-- `Name`: starts from text made of particles.
-- Random start: begins from the normal scattered field.
+- `Random`: the particles start scattered across the field.
+- `Spiral`: the particles start in a spiral around the ball and slowly turn along it.
+- `Name`: the particles start as text.
+
+The ball's position and the first speed of the ball and the particles are part of
+the preset too. Press `↺` (Restart) at the right end of the preset bar to begin
+again without changing any setting.
+
+For your own presets, set the start in `Start` in the Settings Preset card:
+`Formation`, `Ball X`, `Ball Y`, `Ball speed` and `Particle speed`. A change plays
+the start at once, and `Save` keeps it.
 
 These starting moments are part of the preset's personality. If the Settings
 panel is hiding too much of the screen, switch it to `Small` or close it.
@@ -88,6 +97,13 @@ The large ball is the main control.
 - Desktop: move it with a mouse or pointer.
 - Smartphone: touch and drag it with your finger.
 - Flicking quickly can make impacts sharper and sounds stronger.
+- The `Spin` tab lets the Ball spin: by hand, or with a small motor. A
+  spinning Ball has its own sound, and can curve (`Swerve`) and grip the
+  walls (`Wall friction`).
+- `Skin` on the Ball and Particles cards draws round bodies as glass
+  marbles or strobe discs that show their turn.
+- `Spin Lab` (`spin-lab.html` next to the app) is a small separate page for
+  trying every way of spinning the Ball.
 
 ### Settings Size
 

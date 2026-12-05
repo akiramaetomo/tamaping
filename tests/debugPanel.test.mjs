@@ -12,6 +12,9 @@ import {
   debugProfileFromParams,
   debugVisibleFromParams,
   formatDiagnosticNumber,
+  frameLoopErrorLines,
+  stackFrames,
+  withFrameLoopError,
   gravityLabel,
   particleModelLabel,
 } from '../.test-build/app/debugPanel.js';
@@ -73,7 +76,6 @@ test('physics debug lines keep existing labels, order, and numeric formatting', 
       lastStepMetrics: {
         durationMs: 1.23,
         lengthUnit: 10,
-        colliderLayout: 'split',
         colliderCount: 1004,
       },
       impactCount: 8,
@@ -95,7 +97,6 @@ test('physics debug lines keep existing labels, order, and numeric formatting', 
       'fixed_steps=2',
       'ms_per_step=0.99',
       'rapier_length_unit=10',
-      'collider_layout=split',
       'colliders=1004',
       'hits=8',
       'voices=12',
@@ -216,10 +217,8 @@ const PERF_SCENE = {
   particleRadius: 8,
   particleRimWidth: 50,
   particleBrightnessResponse: 10,
-  colliderLayout: 'split',
   colliderCount: 2006,
   rendererName: 'webgl',
-  particleRenderer: 'graphics',
   devicePixelRatio: 1.5,
   resolution: 1.5,
   viewport: { width: 390.4, height: 844 },
@@ -239,7 +238,16 @@ test('perf debug lines report collecting state before the first window closes', 
   assert.ok(lines.includes('colliders=2006'));
   assert.ok(lines.includes('viewport=390x844'));
   assert.ok(lines.includes('dpr=1.5 resolution=1.5'));
-  assert.ok(lines.includes('particle_renderer=graphics'));
+  assert.ok(!lines.some((line) => line.startsWith('particle_renderer=')));
+});
+
+test('the perf overlay names the Rapier length unit only when it is not the default', () => {
+  for (const rapierLengthUnit of [undefined, 10]) {
+    const lines = createPerfDebugLines({ ...PERF_SCENE, summary: null, rapierLengthUnit });
+    assert.ok(!lines.some((line) => line.startsWith('rapier_length_unit=')));
+  }
+  const lines = createPerfDebugLines({ ...PERF_SCENE, summary: null, rapierLengthUnit: 1 });
+  assert.ok(lines.includes('rapier_length_unit=1'));
 });
 
 test('the perf overlay shows the dot Rays fill only while dot Rays are on', () => {
@@ -337,4 +345,52 @@ test('perf history lines carry the window numbers and the ray fill', () => {
 test('the perf overlay says whether the canvas is multisampled', () => {
   assert.ok(createPerfDebugLines({ ...PERF_SCENE, summary: null, antialias: false }).includes('antialias=off'));
   assert.ok(!createPerfDebugLines({ ...PERF_SCENE, summary: null }).some((line) => line.startsWith('antialias=')));
+});
+
+// A frame-loop error on the overlay (the iPad WebAssembly trap, 2026-12-04).
+
+test('a paused frame loop names the error and its innermost frames', () => {
+  const error = new Error('boom');
+  error.name = 'RuntimeError';
+  error.stack = [
+    '569@wasm-function[569]',
+    '1210@wasm-function[1210]',
+    'angvel@https://192.168.0.5:5173/node_modules/.vite/deps/@dimforge_rapier2d-compat.js?v=1a2b:4321:17',
+    'spinDebug@https://192.168.0.5:5173/src/app/DotpingApp.ts?t=1733300000:1542:26',
+    'updateDebug@https://192.168.0.5:5173/src/app/DotpingApp.ts:1900:5',
+  ].join('\n');
+  assert.deepEqual(frameLoopErrorLines(error, 12.34), [
+    'frame_loop=paused t=12.3s (press Reset)',
+    'error=RuntimeError: boom',
+    'at=wasm x2 < angvel @dimforge_rapier2d-compat.js:4321:17 < spinDebug DotpingApp.ts:1542:26 < updateDebug DotpingApp.ts:1900:5',
+  ]);
+});
+
+test('Chromium stacks, anonymous frames, long messages and non-errors', () => {
+  const chromium = [
+    'Error: x',
+    '    at wasm://wasm/00abc:wasm-function[9]:0x1f',
+    '    at PixiRenderer.render (http://localhost:5173/src/render/pixiRenderer.ts:88:3)',
+    '    at http://localhost:5173/src/app/DotpingApp.ts:560:7',
+  ].join('\n');
+  assert.deepEqual(stackFrames(chromium), [
+    'wasm x1',
+    'PixiRenderer.render pixiRenderer.ts:88:3',
+    'DotpingApp.ts:560:7',
+  ]);
+  assert.equal(stackFrames(Array.from({ length: 9 }, (_, i) => `f${i}@a.js:${i}:1`).join('\n')).length, 5);
+  assert.deepEqual(stackFrames(undefined), []);
+  const long = frameLoopErrorLines(new Error('m'.repeat(300)), 0)[1];
+  assert.equal(long, `error=Error: ${'m'.repeat(200)}...`);
+  assert.deepEqual(frameLoopErrorLines('plain', 1), ['frame_loop=paused t=1.0s (press Reset)', 'error=string: plain']);
+});
+
+test('the error lines go under the build lines; the build line stays second', () => {
+  const last = ['dotping_debug', 'build=feat@abc', 'dev_started=x', 'rapier=0.14 secure=yes', 'url=?debug=1', 'fps=60'].join('\n');
+  assert.equal(
+    withFrameLoopError(last, ['frame_loop=paused', 'error=E']),
+    ['dotping_debug', 'build=feat@abc', 'dev_started=x', 'rapier=0.14 secure=yes', 'url=?debug=1', 'frame_loop=paused', 'error=E', 'fps=60'].join('\n'),
+  );
+  assert.equal(withFrameLoopError('spin lab', ['e']), 'spin lab\ne');
+  assert.equal(withFrameLoopError('', ['e']), 'e');
 });

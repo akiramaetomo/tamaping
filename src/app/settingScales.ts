@@ -1,26 +1,25 @@
+import { SETTING_RANGES } from '../sim/settings';
+
+// Value ranges come from `SETTING_RANGES`, shared with preset normalisation.
+// The two log scales that cannot reach 0 start at their own floor: damping
+// at 0.001 (slider 0 is exactly 0) and brightness at 1.
 export const DAMPING_UI_MAX = 1000;
 const DAMPING_PHYSICS_MIN = 0.001;
-const DAMPING_PHYSICS_MAX = 100;
+const DAMPING_PHYSICS_MAX = SETTING_RANGES.linearDamping[1];
 export const LOG_UI_MAX = 1000;
 export const WEIGHT_UI_MAX = LOG_UI_MAX;
-const WEIGHT_MIN = 0.1;
-const WEIGHT_MAX = 1000;
-const PARTICLE_WEIGHT_MIN = 0.01;
-const PARTICLE_WEIGHT_MAX = 100;
-const GRAVITY_STRENGTH_MIN = 0.01;
-const GRAVITY_STRENGTH_MAX = 100;
+const [WEIGHT_MIN, WEIGHT_MAX] = SETTING_RANGES.controlBallMass;
+const [PARTICLE_WEIGHT_MIN, PARTICLE_WEIGHT_MAX] = SETTING_RANGES.particleMass;
+const [GRAVITY_STRENGTH_MIN, GRAVITY_STRENGTH_MAX] = SETTING_RANGES.gravityStrength;
 export const AUDIO_UI_MAX = LOG_UI_MAX;
-const CONTROL_BALL_SIZE_MIN = 2;
-const CONTROL_BALL_SIZE_MAX = 200;
-const AUDIO_FREQUENCY_MIN = 30;
-const AUDIO_FREQUENCY_MAX = 10000;
-const AUDIO_SPREAD_MIN = 1;
-const AUDIO_SPREAD_MAX = 2;
-const AUDIO_DURATION_MIN = 1;
-const AUDIO_DURATION_MAX = 1000;
+const [CONTROL_BALL_SIZE_MIN, CONTROL_BALL_SIZE_MAX] = SETTING_RANGES.controlBallRadius;
+const [GRAVITY_CORE_RADIUS_MIN, GRAVITY_CORE_RADIUS_MAX] = SETTING_RANGES.gravityCoreRadius;
+const [AUDIO_FREQUENCY_MIN, AUDIO_FREQUENCY_MAX] = SETTING_RANGES.audioFrequencyHz;
+const [AUDIO_SPREAD_MIN, AUDIO_SPREAD_MAX] = SETTING_RANGES.audioFrequencySpread;
+const [AUDIO_DURATION_MIN, AUDIO_DURATION_MAX] = SETTING_RANGES.audioDurationMs;
 const PARTICLE_BRIGHTNESS_RESPONSE_MIN = 1;
-const PARTICLE_BRIGHTNESS_RESPONSE_MAX = 100;
-export const PARTICLE_GLOW_VIVIDNESS_MAX = 2;
+const PARTICLE_BRIGHTNESS_RESPONSE_MAX = SETTING_RANGES.particleBrightnessResponse[1];
+export const PARTICLE_GLOW_VIVIDNESS_MAX = SETTING_RANGES.particleGlowVividness[1];
 
 export function dampingFromSlider(sliderValue: number) {
   if (sliderValue <= 0) {
@@ -125,6 +124,20 @@ export function sliderFromControlBallSize(size: number) {
 
 export function formatControlBallSize(size: number) {
   return `${Math.round(size)}`;
+}
+
+// `Core radius` (Mode card), whole px on a log scale: the 10 to 200 used so
+// far take most of the slider.
+export function gravityCoreRadiusFromSlider(sliderValue: number) {
+  return Math.round(logValueFromSlider(sliderValue, GRAVITY_CORE_RADIUS_MIN, GRAVITY_CORE_RADIUS_MAX));
+}
+
+export function sliderFromGravityCoreRadius(radius: number) {
+  return sliderFromLogValue(radius, GRAVITY_CORE_RADIUS_MIN, GRAVITY_CORE_RADIUS_MAX);
+}
+
+export function formatGravityCoreRadius(radius: number) {
+  return `${Math.round(radius)}`;
 }
 
 export function brightnessResponseFromSlider(sliderValue: number) {

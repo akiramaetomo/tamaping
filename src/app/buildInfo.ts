@@ -8,15 +8,15 @@ export type BuildInfo = {
   kind: 'dev' | 'build';
 };
 
-declare const __DOTPING_BUILD__: BuildInfo | undefined;
-
+// Set in the page's head by `vite.config.ts` (read again for every page the
+// dev server serves); absent in Node tests.
 export function currentBuildInfo(): BuildInfo | null {
-  return typeof __DOTPING_BUILD__ === 'undefined' ? null : __DOTPING_BUILD__;
+  return (globalThis as { __DOTPING_BUILD__?: BuildInfo }).__DOTPING_BUILD__ ?? null;
 }
 
 // Short lines (they must fit a phone-width overlay): what is running, with
-// which engine build and URL switches. Git values are from when the server
-// or build started (`+dirty` = uncommitted changes at that time).
+// which engine build and URL switches. Git values are from when the page was
+// served (dev) or built (`+dirty` = uncommitted changes then).
 // `secure=no` (a plain-http page) runs JavaScript about 15 times slower on
 // iPad WebKit; see troubleshooting.
 export function buildInfoLines(info: BuildInfo | null, rapierVersion: string, search: string, secure?: boolean) {

@@ -1,8 +1,13 @@
 import {
   DEFAULT_SETTINGS,
+  type AudioSpinSound,
   type AudioWaveform,
+  BALL_SKIN_CHOICES,
+  PARTICLE_SKIN_CHOICES,
+  PARTICLE_SKIN_COLORS,
   BODY_SHAPES,
   FX_RANGES,
+  SETTING_RANGES,
   type BallPalette,
   type BodyShape,
   type DotpingSettings,
@@ -20,9 +25,10 @@ import {
   type PresetStart,
 } from './presetStart';
 import { normalizeDesignViewport, type Viewport } from './viewScale';
+import { normalizeVolume } from './voiceVolume';
 
 export const USER_PRESET_COUNT = 60;
-export const PRESET_EXPORT_SCHEMA_VERSION = 15;
+export const PRESET_EXPORT_SCHEMA_VERSION = 17;
 export const PRESET_NAME_MAX_LENGTH = 40;
 export const AUTOSAVE_WORKING_PRESET_NAME = 'Autosave working';
 export const PRESET_MY_PANEL_MAX_ITEMS = 10;
@@ -59,99 +65,120 @@ const PARTICLE_PALETTES: readonly ParticlePalette[] = [
   'pastel',
   'colorful',
 ];
-const CONTROL_BALL_RADIUS_MIN = 2;
-const CONTROL_BALL_RADIUS_MAX = 200;
-const PARTICLE_RADIUS_MIN = 2;
-const PARTICLE_RADIUS_MAX = 100;
-const PARTICLE_COUNT_MIN = 0;
-const PARTICLE_COUNT_MAX = 10000;
-const PARTICLE_RIM_WIDTH_MIN = 5;
-const PARTICLE_RIM_WIDTH_MAX = 100;
-const LINEAR_DAMPING_MIN = 0;
-const LINEAR_DAMPING_MAX = 100;
-const GRAVITY_STRENGTH_MIN = 0.01;
-const GRAVITY_STRENGTH_MAX = 100;
-const CONTROL_BALL_MASS_MIN = 0.1;
-const CONTROL_BALL_MASS_MAX = 1000;
-const PARTICLE_MASS_MIN = 0.01;
-const PARTICLE_MASS_MAX = 100;
-const AUDIO_FREQUENCY_MIN = 30;
-const AUDIO_FREQUENCY_MAX = 10000;
 const AUDIO_WAVEFORMS: readonly AudioWaveform[] = ['sine', 'triangle', 'sawtooth', 'square'];
-const PINNED_GROUPS = ['my', 'mode', 'ball', 'particles', 'interaction', 'audio'] as const;
+const AUDIO_SPIN_SOUNDS: readonly AudioSpinSound[] = ['off', 'hum', 'whirr', 'whistle', 'custom'];
+const PINNED_GROUPS = ['my', 'mode', 'ball', 'spin', 'particles', 'interaction', 'audio'] as const;
 
 export type PresetPinnedGroup = (typeof PINNED_GROUPS)[number] | null;
 
-type PresetTuningSettings = Pick<
-  DotpingSettings,
-  | 'collisionMode'
-  | 'particlePalette'
-  | 'dotCombiMode'
-  | 'gravityMode'
-  | 'gravityStrength'
-  | 'particleCount'
-  | 'particleRadius'
-  | 'particleMass'
-  | 'particleLeaderVisible'
-  | 'particleRimWidth'
-  | 'particleBrightnessResponse'
-  | 'particleGlowMode'
-  | 'particleGlowVividness'
-  | 'contactRestitution'
-  | 'particleFriction'
-  | 'particleLinearDamping'
-  | 'controlBallPalette'
-  | 'controlBallRimEnabled'
-  | 'controlBallMode'
-  | 'controlBallRadius'
-  | 'controlBallMass'
-  | 'controlBallFriction'
-  | 'controlBallLinearDamping'
-  | 'ballWeave'
-  | 'ballWeaveAgility'
-  | 'ballWeaveSight'
-  | 'ballWeaveWalls'
-  | 'wallRestitution'
-  | 'audioBallWaveform'
-  | 'audioBallFrequencyHz'
-  | 'audioBallFrequencySpread'
-  | 'audioBallDurationMs'
-  | 'audioParticleWaveform'
-  | 'audioParticleFrequencyHz'
-  | 'audioParticleFrequencySpread'
-  | 'audioParticleDurationMs'
-  | 'particleShape'
-  | 'particleShapeTurn'
-  | 'particleShapeCurve'
-  | 'particleShapeOpacity'
-  | 'particleFxRays'
-  | 'particleFxRaysTurn'
-  | 'particleFxRaysCurve'
-  | 'particleFxTrail'
-  | 'particleFxTrailOpacity'
-  | 'particleFxTrailLength'
-  | 'particleFxAfterglow'
-  | 'particleFxAfterglowStrength'
-  | 'particleFxAfterglowLength'
-  | 'ballShape'
-  | 'ballShapeTurn'
-  | 'ballShapeCurve'
-  | 'ballShapeOpacity'
-  | 'ballFxRays'
-  | 'ballFxRaysTurn'
-  | 'ballFxRaysCurve'
-  | 'ballFxTrail'
-  | 'ballFxTrailOpacity'
-  | 'ballFxTrailLength'
-  | 'ballFxAfterglow'
-  | 'ballFxAfterglowStrength'
-  | 'ballFxAfterglowLength'
->;
+// Every setting a preset stores, in the order presets write them. The
+// preset type, `presetFromSettings` and the Modified comparison come from
+// this list; `normalizePresetSettings` still needs a rule per key (the type
+// makes a missing rule a compile error). Engine choices and URL switches
+// (`overlapEngine`, `rayDrawing` and so on) are left out on purpose.
+export const PRESET_TUNING_KEYS = [
+  'collisionMode',
+  'particlePalette',
+  'dotCombiMode',
+  'gravityMode',
+  'gravityStrength',
+  'gravityCore',
+  'gravityCoreRadius',
+  'gravityReaction',
+  'particleCount',
+  'particleRadius',
+  'particleMass',
+  'particleLeaderVisible',
+  'particleRimWidth',
+  'particleBrightnessResponse',
+  'particleGlowMode',
+  'particleGlowVividness',
+  'contactRestitution',
+  'particleFriction',
+  'particleLinearDamping',
+  'particleSpinDamping',
+  'controlBallPalette',
+  'controlBallRimEnabled',
+  'controlBallMode',
+  'controlBallRadius',
+  'controlBallMass',
+  'controlBallFriction',
+  'controlBallLinearDamping',
+  'ballWeave',
+  'ballWeaveAgility',
+  'ballWeaveSight',
+  'ballWeaveWalls',
+  'ballSpinDamping',
+  'ballSpinByHand',
+  'ballSpinMotor',
+  'ballSpinDrive',
+  'ballSpinTorque',
+  'ballSwerve',
+  'ballSwerveStrength',
+  'wallRestitution',
+  'wallFriction',
+  'audioBallWaveform',
+  'audioBallFrequencyHz',
+  'audioBallFrequencySpread',
+  'audioBallDurationMs',
+  'audioParticleWaveform',
+  'audioParticleFrequencyHz',
+  'audioParticleFrequencySpread',
+  'audioParticleDurationMs',
+  'audioSpinSound',
+  'audioSpinMarks',
+  'audioSpinWave1',
+  'audioSpinWave2',
+  'audioSpinRatio',
+  'audioSpinMix',
+  'audioBallVolume',
+  'audioParticleVolume',
+  'audioSpinVolume',
+  'particleShape',
+  'particleShapeTurn',
+  'particleShapeCurve',
+  'particleShapeOpacity',
+  'particleFxRays',
+  'particleFxRaysTurn',
+  'particleFxRaysCurve',
+  'particleFxTrail',
+  'particleFxTrailOpacity',
+  'particleFxTrailLength',
+  'particleFxAfterglow',
+  'particleFxAfterglowStrength',
+  'particleFxAfterglowLength',
+  'particleSkin',
+  'particleSkinColor',
+  'particleSkinGloss',
+  'ballSkin',
+  'ballSkinColor',
+  'ballSkinGloss',
+  'ballShape',
+  'ballShapeTurn',
+  'ballShapeCurve',
+  'ballShapeOpacity',
+  'ballFxRays',
+  'ballFxRaysTurn',
+  'ballFxRaysCurve',
+  'ballFxTrail',
+  'ballFxTrailOpacity',
+  'ballFxTrailLength',
+  'ballFxAfterglow',
+  'ballFxAfterglowStrength',
+  'ballFxAfterglowLength',
+] as const satisfies readonly (keyof DotpingSettings)[];
+
+type PresetTuningSettings = Pick<DotpingSettings, (typeof PRESET_TUNING_KEYS)[number]>;
 
 type LegacySharedAudioPresetSettings = {
   audioFrequencyHz?: unknown;
   audioFrequencySpread?: unknown;
   audioDurationMs?: unknown;
+  // Before schema 17: `Spin grip` on or off (now `ballSpinByHand`).
+  ballSpinGrip?: unknown;
+  // Only on the unmerged `feat/spin-input` (2026-12-03): the way the fingers
+  // spun the Ball (`off`, `pivot`, `spinFlick`, `twist`).
+  ballSpinInput?: unknown;
 };
 
 // The values one My Panel snapshot slot holds: everything a preset stores
@@ -249,73 +276,21 @@ export function presetFromSettings(
     ...(myPanelItems ? { myPanelItems: [...myPanelItems] } : {}),
     ...(slots ? { snapshots: slots } : {}),
     ...(snapPinned ? { snapPinned: true } : {}),
-    collisionMode: settings.collisionMode,
-    particlePalette: settings.particlePalette,
-    dotCombiMode: settings.dotCombiMode,
-    gravityMode: settings.gravityMode,
-    gravityStrength: settings.gravityStrength,
-    particleCount: settings.particleCount,
-    particleRadius: settings.particleRadius,
-    particleMass: settings.particleMass,
-    particleLeaderVisible: settings.particleLeaderVisible,
-    particleRimWidth: settings.particleRimWidth,
-    particleBrightnessResponse: settings.particleBrightnessResponse,
-    particleGlowMode: settings.particleGlowMode,
-    particleGlowVividness: settings.particleGlowVividness,
-    contactRestitution: settings.contactRestitution,
-    particleFriction: settings.particleFriction,
-    particleLinearDamping: settings.particleLinearDamping,
-    controlBallPalette: settings.controlBallPalette,
-    controlBallRimEnabled: settings.controlBallRimEnabled,
-    controlBallMode: settings.controlBallMode,
-    controlBallRadius: settings.controlBallRadius,
-    controlBallMass: settings.controlBallMass,
-    controlBallFriction: settings.controlBallFriction,
-    controlBallLinearDamping: settings.controlBallLinearDamping,
-    ballWeave: settings.ballWeave,
-    ballWeaveAgility: settings.ballWeaveAgility,
-    ballWeaveSight: settings.ballWeaveSight,
-    ballWeaveWalls: settings.ballWeaveWalls,
-    wallRestitution: settings.wallRestitution,
-    audioBallWaveform: settings.audioBallWaveform,
-    audioBallFrequencyHz: settings.audioBallFrequencyHz,
-    audioBallFrequencySpread: settings.audioBallFrequencySpread,
-    audioBallDurationMs: settings.audioBallDurationMs,
-    audioParticleWaveform: settings.audioParticleWaveform,
-    audioParticleFrequencyHz: settings.audioParticleFrequencyHz,
-    audioParticleFrequencySpread: settings.audioParticleFrequencySpread,
-    audioParticleDurationMs: settings.audioParticleDurationMs,
-    particleShape: settings.particleShape,
-    particleShapeTurn: settings.particleShapeTurn,
-    particleShapeCurve: settings.particleShapeCurve,
-    particleShapeOpacity: settings.particleShapeOpacity,
-    particleFxRays: settings.particleFxRays,
-    particleFxRaysTurn: settings.particleFxRaysTurn,
-    particleFxRaysCurve: settings.particleFxRaysCurve,
-    particleFxTrail: settings.particleFxTrail,
-    particleFxTrailOpacity: settings.particleFxTrailOpacity,
-    particleFxTrailLength: settings.particleFxTrailLength,
-    particleFxAfterglow: settings.particleFxAfterglow,
-    particleFxAfterglowStrength: settings.particleFxAfterglowStrength,
-    particleFxAfterglowLength: settings.particleFxAfterglowLength,
-    ballShape: settings.ballShape,
-    ballShapeTurn: settings.ballShapeTurn,
-    ballShapeCurve: settings.ballShapeCurve,
-    ballShapeOpacity: settings.ballShapeOpacity,
-    ballFxRays: settings.ballFxRays,
-    ballFxRaysTurn: settings.ballFxRaysTurn,
-    ballFxRaysCurve: settings.ballFxRaysCurve,
-    ballFxTrail: settings.ballFxTrail,
-    ballFxTrailOpacity: settings.ballFxTrailOpacity,
-    ballFxTrailLength: settings.ballFxTrailLength,
-    ballFxAfterglow: settings.ballFxAfterglow,
-    ballFxAfterglowStrength: settings.ballFxAfterglowStrength,
-    ballFxAfterglowLength: settings.ballFxAfterglowLength,
+    ...presetTuningFromSettings(settings),
   };
 }
 
+// The stored values of `settings`, in `PRESET_TUNING_KEYS` order.
+export function presetTuningFromSettings(settings: DotpingSettings): PresetTuningSettings {
+  const tuning: Partial<Record<keyof DotpingSettings, unknown>> = {};
+  for (const key of PRESET_TUNING_KEYS) {
+    tuning[key] = settings[key];
+  }
+  return tuning as PresetTuningSettings;
+}
+
 // One snapshot of the current values, in the fixed key order of
-// `presetFromSettings`, so two snapshots compare equal as JSON.
+// `presetFromSettings`.
 export function presetSnapshotFromSettings(settings: DotpingSettings): PresetSnapshot {
   const { pinnedGroup: _pinnedGroup, snapPinned: _snapPinned, ...snapshot } = presetFromSettings(settings);
   return snapshot;
@@ -325,8 +300,13 @@ export function emptySnapshotSlots(): PresetSnapshotSlots {
   return Array.from({ length: PRESET_SNAPSHOT_COUNT }, () => null);
 }
 
+// Key by key, so the order an object was built in does not matter.
+export function presetTuningEqual(a: PresetTuningSettings, b: PresetTuningSettings) {
+  return PRESET_TUNING_KEYS.every((key) => a[key] === b[key]);
+}
+
 export function presetSnapshotsEqual(a: PresetSnapshot | null, b: PresetSnapshot | null) {
-  return a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b);
+  return a !== null && b !== null && presetTuningEqual(a, b);
 }
 
 // The slot list a preset stores: a fixed length, each slot rebuilt in the
@@ -628,24 +608,13 @@ export function normalizePresetSettings(value: unknown): PresetSettings {
     ? (value as Partial<PresetSettings> & LegacySharedAudioPresetSettings)
     : {};
   const base = DEFAULT_PRESET;
-  const legacyFrequencyHz = finiteNumberInRange(
-    source.audioFrequencyHz,
-    base.audioBallFrequencyHz,
-    AUDIO_FREQUENCY_MIN,
-    AUDIO_FREQUENCY_MAX,
-  );
-  const legacyFrequencySpread = finiteNumberInRange(
+  const legacyFrequencyHz = rangeValue(source.audioFrequencyHz, base.audioBallFrequencyHz, SETTING_RANGES.audioFrequencyHz);
+  const legacyFrequencySpread = rangeValue(
     source.audioFrequencySpread,
     base.audioBallFrequencySpread,
-    1,
-    2,
+    SETTING_RANGES.audioFrequencySpread,
   );
-  const legacyDurationMs = finiteNumberInRange(
-    source.audioDurationMs,
-    base.audioBallDurationMs,
-    1,
-    1000,
-  );
+  const legacyDurationMs = rangeValue(source.audioDurationMs, base.audioBallDurationMs, SETTING_RANGES.audioDurationMs);
 
   const normalized: PresetSettings = {
     collisionMode: source.collisionMode === 'independence-overlapping'
@@ -658,46 +627,19 @@ export function normalizePresetSettings(value: unknown): PresetSettings {
     dotCombiMode: oneOf(source.dotCombiMode, ['off', 'velocity']) ?? base.dotCombiMode,
     gravityMode: oneOf(source.gravityMode, ['none', 'gravity', 'antigravity'])
       ?? base.gravityMode,
-    gravityStrength: finiteNumberInRange(
-      source.gravityStrength,
-      base.gravityStrength,
-      GRAVITY_STRENGTH_MIN,
-      GRAVITY_STRENGTH_MAX,
-    ),
-    particleCount: finiteNumberInRange(
-      source.particleCount,
-      base.particleCount,
-      PARTICLE_COUNT_MIN,
-      PARTICLE_COUNT_MAX,
-    ),
-    particleRadius: finiteNumberInRange(
-      source.particleRadius,
-      base.particleRadius,
-      PARTICLE_RADIUS_MIN,
-      PARTICLE_RADIUS_MAX,
-    ),
-    particleMass: finiteNumberInRange(
-      source.particleMass,
-      base.particleMass,
-      PARTICLE_MASS_MIN,
-      PARTICLE_MASS_MAX,
-    ),
+    gravityStrength: rangeValue(source.gravityStrength, base.gravityStrength, SETTING_RANGES.gravityStrength),
+    gravityCore: booleanValue(source.gravityCore, base.gravityCore),
+    gravityCoreRadius: rangeValue(source.gravityCoreRadius, base.gravityCoreRadius, SETTING_RANGES.gravityCoreRadius),
+    gravityReaction: booleanValue(source.gravityReaction, base.gravityReaction),
+    particleCount: rangeValue(source.particleCount, base.particleCount, SETTING_RANGES.particleCount),
+    particleRadius: rangeValue(source.particleRadius, base.particleRadius, SETTING_RANGES.particleRadius),
+    particleMass: rangeValue(source.particleMass, base.particleMass, SETTING_RANGES.particleMass),
     particleLeaderVisible: booleanValue(
       source.particleLeaderVisible,
       base.particleLeaderVisible,
     ),
-    particleRimWidth: finiteNumberInRange(
-      source.particleRimWidth,
-      base.particleRimWidth,
-      PARTICLE_RIM_WIDTH_MIN,
-      PARTICLE_RIM_WIDTH_MAX,
-    ),
-    particleBrightnessResponse: finiteNumberInRange(
-      source.particleBrightnessResponse,
-      base.particleBrightnessResponse,
-      0,
-      100,
-    ),
+    particleRimWidth: rangeValue(source.particleRimWidth, base.particleRimWidth, SETTING_RANGES.particleRimWidth),
+    particleBrightnessResponse: rangeValue(source.particleBrightnessResponse, base.particleBrightnessResponse, SETTING_RANGES.particleBrightnessResponse),
     particleGlowMode: oneOf(source.particleGlowMode, [
       'gold',
       'white',
@@ -707,20 +649,11 @@ export function normalizePresetSettings(value: unknown): PresetSettings {
       'green',
       'rainbow',
     ]) ?? base.particleGlowMode,
-    particleGlowVividness: finiteNumberInRange(
-      source.particleGlowVividness,
-      base.particleGlowVividness,
-      0,
-      2,
-    ),
+    particleGlowVividness: rangeValue(source.particleGlowVividness, base.particleGlowVividness, SETTING_RANGES.particleGlowVividness),
     contactRestitution: finiteNumber(source.contactRestitution, base.contactRestitution),
     particleFriction: finiteNumber(source.particleFriction, base.particleFriction),
-    particleLinearDamping: finiteNumberInRange(
-      source.particleLinearDamping,
-      base.particleLinearDamping,
-      LINEAR_DAMPING_MIN,
-      LINEAR_DAMPING_MAX,
-    ),
+    particleLinearDamping: rangeValue(source.particleLinearDamping, base.particleLinearDamping, SETTING_RANGES.linearDamping),
+    particleSpinDamping: rangeValue(source.particleSpinDamping, base.particleSpinDamping, SETTING_RANGES.linearDamping),
     controlBallPalette: normalizeBallPalette(source.controlBallPalette)
       ?? base.controlBallPalette,
     controlBallRimEnabled: booleanValue(
@@ -730,69 +663,47 @@ export function normalizePresetSettings(value: unknown): PresetSettings {
     controlBallMode: oneOf(source.controlBallMode, ['persistent', 'touch'])
       ?? base.controlBallMode,
     ballWeave: booleanValue(source.ballWeave, base.ballWeave),
-    ballWeaveAgility: finiteNumberInRange(source.ballWeaveAgility, base.ballWeaveAgility, 0, 100),
-    ballWeaveSight: finiteNumberInRange(source.ballWeaveSight, base.ballWeaveSight, 0, 100),
+    ballWeaveAgility: rangeValue(source.ballWeaveAgility, base.ballWeaveAgility, SETTING_RANGES.ballWeaveAgility),
+    ballWeaveSight: rangeValue(source.ballWeaveSight, base.ballWeaveSight, SETTING_RANGES.ballWeaveSight),
     ballWeaveWalls: booleanValue(source.ballWeaveWalls, base.ballWeaveWalls),
-    controlBallRadius: finiteNumberInRange(
-      source.controlBallRadius,
-      base.controlBallRadius,
-      CONTROL_BALL_RADIUS_MIN,
-      CONTROL_BALL_RADIUS_MAX,
-    ),
-    controlBallMass: finiteNumberInRange(
-      source.controlBallMass,
-      base.controlBallMass,
-      CONTROL_BALL_MASS_MIN,
-      CONTROL_BALL_MASS_MAX,
-    ),
+    ballSpinDamping: rangeValue(source.ballSpinDamping, base.ballSpinDamping, SETTING_RANGES.linearDamping),
+    ballSpinByHand: ballSpinByHandValue(source) ?? base.ballSpinByHand,
+    ballSpinMotor: ballSpinMotorValue(source) ?? base.ballSpinMotor,
+    ballSpinDrive: rangeValue(source.ballSpinDrive, base.ballSpinDrive, SETTING_RANGES.ballSpinDrive),
+    // `Torque` (2026-12-05): presets from before it load 1x (the motor then).
+    ballSpinTorque: rangeValue(source.ballSpinTorque, base.ballSpinTorque, SETTING_RANGES.ballSpinTorque),
+    ballSwerve: booleanValue(source.ballSwerve, base.ballSwerve),
+    ballSwerveStrength: rangeValue(source.ballSwerveStrength, base.ballSwerveStrength, SETTING_RANGES.ballSwerveStrength),
+    controlBallRadius: rangeValue(source.controlBallRadius, base.controlBallRadius, SETTING_RANGES.controlBallRadius),
+    controlBallMass: rangeValue(source.controlBallMass, base.controlBallMass, SETTING_RANGES.controlBallMass),
     controlBallFriction: finiteNumber(source.controlBallFriction, base.controlBallFriction),
-    controlBallLinearDamping: finiteNumberInRange(
-      source.controlBallLinearDamping,
-      base.controlBallLinearDamping,
-      LINEAR_DAMPING_MIN,
-      LINEAR_DAMPING_MAX,
-    ),
+    controlBallLinearDamping: rangeValue(source.controlBallLinearDamping, base.controlBallLinearDamping, SETTING_RANGES.linearDamping),
     wallRestitution: finiteNumber(source.wallRestitution, base.wallRestitution),
+    wallFriction: rangeValue(source.wallFriction, base.wallFriction, SETTING_RANGES.wallFriction),
     audioBallWaveform: oneOf(source.audioBallWaveform, AUDIO_WAVEFORMS)
       ?? base.audioBallWaveform,
-    audioBallFrequencyHz: finiteNumberInRange(
-      source.audioBallFrequencyHz,
-      legacyFrequencyHz,
-      AUDIO_FREQUENCY_MIN,
-      AUDIO_FREQUENCY_MAX,
-    ),
-    audioBallFrequencySpread: finiteNumberInRange(
-      source.audioBallFrequencySpread,
-      legacyFrequencySpread,
-      1,
-      2,
-    ),
-    audioBallDurationMs: finiteNumberInRange(
-      source.audioBallDurationMs,
-      legacyDurationMs,
-      1,
-      1000,
-    ),
+    audioBallFrequencyHz: rangeValue(source.audioBallFrequencyHz, legacyFrequencyHz, SETTING_RANGES.audioFrequencyHz),
+    audioBallFrequencySpread: rangeValue(source.audioBallFrequencySpread, legacyFrequencySpread, SETTING_RANGES.audioFrequencySpread),
+    audioBallDurationMs: rangeValue(source.audioBallDurationMs, legacyDurationMs, SETTING_RANGES.audioDurationMs),
     audioParticleWaveform: oneOf(source.audioParticleWaveform, AUDIO_WAVEFORMS)
       ?? base.audioParticleWaveform,
-    audioParticleFrequencyHz: finiteNumberInRange(
-      source.audioParticleFrequencyHz,
-      legacyFrequencyHz,
-      AUDIO_FREQUENCY_MIN,
-      AUDIO_FREQUENCY_MAX,
-    ),
-    audioParticleFrequencySpread: finiteNumberInRange(
-      source.audioParticleFrequencySpread,
-      legacyFrequencySpread,
-      1,
-      2,
-    ),
-    audioParticleDurationMs: finiteNumberInRange(
-      source.audioParticleDurationMs,
-      legacyDurationMs,
-      1,
-      1000,
-    ),
+    audioParticleFrequencyHz: rangeValue(source.audioParticleFrequencyHz, legacyFrequencyHz, SETTING_RANGES.audioFrequencyHz),
+    audioParticleFrequencySpread: rangeValue(source.audioParticleFrequencySpread, legacyFrequencySpread, SETTING_RANGES.audioFrequencySpread),
+    audioParticleDurationMs: rangeValue(source.audioParticleDurationMs, legacyDurationMs, SETTING_RANGES.audioDurationMs),
+    // The spin sound (2026-12-05): presets from before it load the default,
+    // `Hum` on (Sine + Sine, +6 dB; user: follow the default). `Marks` is a
+    // whole number.
+    audioSpinSound: oneOf(source.audioSpinSound, AUDIO_SPIN_SOUNDS) ?? base.audioSpinSound,
+    audioSpinMarks: Math.round(rangeValue(source.audioSpinMarks, base.audioSpinMarks, SETTING_RANGES.audioSpinMarks)),
+    audioSpinWave1: oneOf(source.audioSpinWave1, AUDIO_WAVEFORMS) ?? base.audioSpinWave1,
+    audioSpinWave2: oneOf(source.audioSpinWave2, AUDIO_WAVEFORMS) ?? base.audioSpinWave2,
+    audioSpinRatio: rangeValue(source.audioSpinRatio, base.audioSpinRatio, SETTING_RANGES.audioSpinRatio),
+    audioSpinMix: rangeValue(source.audioSpinMix, base.audioSpinMix, SETTING_RANGES.audioSpinMix),
+    // `Volume` per voice (2026-12-05): presets from before it load the
+    // defaults (0 dB; the spin sound +6 dB).
+    audioBallVolume: volumeValue(source.audioBallVolume, base.audioBallVolume),
+    audioParticleVolume: volumeValue(source.audioParticleVolume, base.audioParticleVolume),
+    audioSpinVolume: volumeValue(source.audioSpinVolume, base.audioSpinVolume),
     // Shapes and effects (round 10). Missing keys take the defaults, so a
     // preset saved before them always looks the same.
     particleShape: normalizeShape(source.particleShape) ?? base.particleShape,
@@ -824,6 +735,17 @@ export function normalizePresetSettings(value: unknown): PresetSettings {
       base.particleFxAfterglowLength,
       FX_RANGES.afterglowLength,
     ),
+    // The dots' `Skin`, `Skin color`, `Gloss` (2026-12-06): presets from
+    // before them load `Plain`, `Palette`, gloss on.
+    particleSkin: oneOf(source.particleSkin, PARTICLE_SKIN_CHOICES) ?? base.particleSkin,
+    particleSkinColor: oneOf(source.particleSkinColor, PARTICLE_SKIN_COLORS) ?? base.particleSkinColor,
+    particleSkinGloss: oneOf(source.particleSkinGloss, ['on', 'off'] as const) ?? base.particleSkinGloss,
+    // `Skin` (2026-12-05): presets from before it load `Plain` (`off`).
+    ballSkin: oneOf(source.ballSkin, BALL_SKIN_CHOICES) ?? base.ballSkin,
+    // The Ball's `Skin` colours and `Gloss` (2026-12-06): presets from before
+    // them load `Marble colors`, gloss on: today's look.
+    ballSkinColor: oneOf(source.ballSkinColor, PARTICLE_SKIN_COLORS) ?? base.ballSkinColor,
+    ballSkinGloss: oneOf(source.ballSkinGloss, ['on', 'off'] as const) ?? base.ballSkinGloss,
     ballShape: normalizeShape(source.ballShape) ?? base.ballShape,
     ballShapeTurn: shapeTurnValue(source.ballShapeTurn, base.ballShapeTurn),
     ballShapeCurve: rangeValue(source.ballShapeCurve, base.ballShapeCurve, FX_RANGES.curve),
@@ -930,6 +852,37 @@ function sanitizeFormationLabel(label: unknown) {
   return trimmed ? trimmed.slice(0, 40) : null;
 }
 
+// `Spin by hand`, or what older presets stored in its place: `Spin grip`
+// (schema 16) on loads as on, and so does any way of the branch-only
+// `ballSpinInput` but `off` (user, 2026-12-03). The new key wins.
+function ballSpinByHandValue(source: {
+  ballSpinByHand?: unknown;
+  ballSpinGrip?: unknown;
+  ballSpinInput?: unknown;
+}) {
+  if (typeof source.ballSpinByHand === 'boolean') {
+    return source.ballSpinByHand;
+  }
+  const input = oneOf(source.ballSpinInput, ['off', 'pivot', 'spinFlick', 'twist']);
+  if (input) {
+    return input !== 'off';
+  }
+  return typeof source.ballSpinGrip === 'boolean' ? source.ballSpinGrip : null;
+}
+
+// `Motor`, or for presets from before it (2026-12-04): connected exactly when
+// `Spin drive` was not 0, since 0 then meant no motor. Old presets behave as
+// before. The new key wins.
+function ballSpinMotorValue(source: { ballSpinMotor?: unknown; ballSpinDrive?: unknown }) {
+  if (typeof source.ballSpinMotor === 'boolean') {
+    return source.ballSpinMotor;
+  }
+  if (typeof source.ballSpinDrive === 'number' && Number.isFinite(source.ballSpinDrive)) {
+    return source.ballSpinDrive !== 0;
+  }
+  return null;
+}
+
 function oneOf<T extends string>(value: unknown, choices: readonly T[]) {
   return choices.includes(value as T) ? (value as T) : null;
 }
@@ -965,6 +918,11 @@ function normalizeShape(value: unknown): BodyShape | null {
 
 function rangeValue(value: unknown, fallback: number, range: readonly [number, number]) {
   return finiteNumberInRange(value, fallback, range[0], range[1]);
+}
+
+// A voice's `Volume`, on its slider's grid (whole decibels or `Off`).
+function volumeValue(value: unknown, fallback: number) {
+  return normalizeVolume(rangeValue(value, fallback, SETTING_RANGES.audioVolume));
 }
 
 // Shape `Turn` was a boolean before `Spin` existed: true meant `motion`.

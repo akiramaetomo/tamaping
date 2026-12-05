@@ -1,0 +1,1143 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TamaPing スイッチ比較</title>
+<!--
+  Development page, served by the dev server at /switches.html (not part of
+  the app build, which bundles index.html only). One pair of links per URL
+  switch: the default and the switch, in the scene where the difference
+  shows. The full list is docs/url-switches.ja.md; keep both in step.
+  Each link's small text is its exact query, the same text the debug
+  overlay shows after `url=`, so the user can check the tab against it.
+-->
+<style>
+  :root { color-scheme: dark; --fg: #e8eef6; --dim: #9aa8b8; --line: #2a3546; --accent: #7cc4ff; }
+  body { margin: 0; padding: 16px; background: #05070b; color: var(--fg);
+         font: 15px/1.55 system-ui, -apple-system, "Hiragino Sans", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 1.3rem; margin: 0 0 4px; }
+  h2 { font-size: 1.05rem; margin: 0 0 6px; }
+  h3 { font-size: 1rem; margin: 18px 0 4px; color: var(--dim); }
+  p, li { margin: 4px 0; }
+  .lead { color: var(--dim); }
+  section { border-top: 1px solid var(--line); padding: 14px 0; }
+  code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.92em; color: #ffd58a; }
+  .links { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+  .links a { flex: 1 1 140px; text-align: center; padding: 12px 10px; border-radius: 10px;
+             border: 1px solid var(--line); color: var(--fg); text-decoration: none; background: #0d141f; }
+  .links a.switch { border-color: var(--accent); color: var(--accent); }
+  .links a small { display: block; color: var(--dim); font-size: 0.78rem; word-break: break-all; }
+  .tag { display: inline-block; font-size: 0.75rem; padding: 1px 8px; border-radius: 999px;
+         border: 1px solid var(--line); color: var(--dim); margin-left: 6px; vertical-align: 2px; }
+  .tag.ok { border-color: #4caf7a; color: #7fe0a6; }
+  .tag.now { border-color: var(--accent); color: var(--accent); }
+  .tag.ipad { border-color: #c49b3c; color: #f0c86a; }
+  .tag.todo { border-color: #a05a5a; color: #f09a9a; }
+  .measured { color: var(--dim); font-size: 0.9rem; }
+  .box { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 10px 0; background: #0a1019; }
+  .box.how { border-color: var(--accent); }
+  .expect { border-left: 3px solid #4caf7a; padding-left: 10px; margin: 8px 0; }
+  .expect b { color: #7fe0a6; }
+  ol { padding-left: 1.3em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>TamaPing スイッチ比較</h1>
+  <p class="lead">スイッチごとに、違いが出る場面を「標準」と「スイッチ付き」のボタンで開きます。
+    ボタンは新しいタブで開くので、タブを行き来して比べてください。どのボタンも作業状態を読み込まず、
+    保存もしないので、手元の調整は崩れません。一覧と説明は <code>docs/url-switches.ja.md</code>。</p>
+
+  <div class="box how">
+    <p><b>正しい場面が開いたかの確かめ方</b>（どのボタンでも同じ）</p>
+    <ol>
+      <li>画面の<b>左上</b>に文字の表示が出ます。その中の <code>url=</code> の行が、押したボタンの下の小さい文字と<b>同じ</b>なら、正しいタブです。</li>
+      <li>その数行下の <code>bench=</code> が、手順に書いた文字（<code>bench=G</code> など）になっていれば、正しい場面です。後ろに <code>(modified)</code> が付くことがありますが、正常です（Snap 2 を押した後や、Rays を足したベンチ C）。</li>
+      <li><code>bench=none</code> と出たり、<code>bench=</code> の行が無かったりしたら、サーバーが古いままです。その時点で止めて、私に伝えてください。</li>
+    </ol>
+    <p class="lead">上の方にある <code>‹ Custom tuning ›</code> のプリセット欄は、場面によらずそう表示されます。気にしなくて大丈夫です。</p>
+  </div>
+
+  <h3>今回の確認（2026-12-06）: 粒のオニオンスキン（<code>feat/particle-skin-menu</code>、未コミット）</h3>
+  <p class="lead">粒の <code>Skin</code> に <code>Onionskin</code> を足しました。透明なガラスの下に、中心から縁へねじれた幅広の帯が 4 本（帯には薄い筋）。
+    <code>Palette colors</code> は明るい帯と暗い帯が交互になるグレーを粒の色で着色、<code>Marble colors</code> は Ball のオニオンスキンと同じ深紅・琥珀・橙です。
+    Ball の <code>Onionskin</code> も <code>Palette colors</code> を選べるようになりました（色の行が灰色になるのは <code>Glass</code> だけ）。終わったら「Z：…」と一言で返してください。</p>
+  <p class="lead"><b>2 回目（黒い筋への指摘のあと）</b>：<code>Palette colors</code> の暗い帯と黒い筋をやめ、交互の 2 本の帯を<b>乳白</b>にしました。白を粒の色に重ねるので、同じ色相の淡い色になります（青なら水色、金ならクリーム色）。筋は乳白の帯の中で少し薄くなる線として残しています。白い粒では乳白の帯が薄いグレーに見えます。<code>Marble colors</code> は変えていません。</p>
+  <p class="lead"><b>3 回目</b>：粒の <code>Marble colors</code> だけ、黒っぽい筋を<b>明るい筋</b>にしました（帯の色を白へ 22 % 寄せた線。粒全体は白くしていません）。Ball のビー玉は変えていません。</p>
+
+  <section>
+    <h2>Z. 粒のオニオンスキン<span class="tag ok">OK・コミット済み（2026-12-06）</span></h2>
+    <p><b>大きめの粒</b>（60 粒・Size 20）と<b>ふだんの群れ</b>（16 px）</p>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=marbles&amp;pskin=onionskin" target="_blank">大きめ・Palette<small>?debug=1&amp;fx=marbles&amp;pskin=onionskin</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=marbles&amp;pskin=onionskin&amp;pskincolor=marble" target="_blank">大きめ・Marble<small>?debug=1&amp;fx=marbles&amp;pskin=onionskin&amp;pskincolor=marble</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=crowd&amp;pskin=onionskin" target="_blank">群れ・Palette<small>?debug=1&amp;fx=crowd&amp;pskin=onionskin</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=crowd&amp;pskin=onionskin&amp;pskincolor=marble" target="_blank">群れ・Marble<small>?debug=1&amp;fx=crowd&amp;pskin=onionskin&amp;pskincolor=marble</small></a>
+    </div>
+    <p><b>Ball のオニオンスキンを Palette で</b></p>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=crowd&amp;skin=onionskin&amp;skincolor=palette" target="_blank">Ball onionskin・Palette<small>?debug=1&amp;fx=crowd&amp;skin=onionskin&amp;skincolor=palette</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=crowd&amp;skin=onionskin" target="_blank">Ball onionskin・Marble<small>?debug=1&amp;fx=crowd&amp;skin=onionskin</small></a>
+    </div>
+    <ol>
+      <li>2 行目が <code>build=feat/particle-skin-menu@a3c10b6+dirty</code>。<code>particle_skin=onionskin:tint texels=…</code>（Marble なら <code>:own</code>）。Ball は <code>ball_skin=simple:onionskin</code>。</li>
+      <li>16 px の群れで、回る粒のねじれ（S 字）が見えるか。Ball で粒を回して、回転が読めるか。</li>
+      <li>Palette の乳白の帯が色に馴染んでいるか（白すぎる・灰色っぽい・薄すぎる、のどれかなら教えてください）。Marble の深紅・琥珀・橙が Ball のものと揃って見えるか。</li>
+      <li>メニューの Particles タブと Ball タブで <code>Onionskin</code> を選び、色の行と <code>Gloss</code> が使えること。</li>
+    </ol>
+  </section>
+
+  <h3>前回の確認（2026-12-06）: 粒のストロボ盤（<code>feat/particle-skin-menu</code>）</h3>
+  <p class="lead">粒の <code>Skin</code> に <code>Strobe</code> を足しました。平らな盤に目盛り 12（外）と 8（内）の輪。毎秒 5 回転と 7.5 回転で止まって見え、その近くでゆっくり進む・戻る・ちらつきます。
+    測ってみると、ふつうの群れの粒はほとんど回らない（Ball で押しても中央値は毎秒 0.2 回転）ので、効果が出るのは <b>Ball がいま速く回した粒</b>です。
+    いちばん出やすいのは Spin の場面で、Spin タブの <code>Motor</code> をオン・<code>Motor speed</code> を右いっぱい近くにして、Ball を粒の中に押し込むやり方です（1000 rpm で粒の約 8 % が効果の出る速さに届く）。
+    Ball の <code>Strobe</code> も <code>Palette colors</code> を選べるようになりました（同じシンプルな盤を Ball の色で）。終わったら「Y：…」と一言で返してください。</p>
+
+  <section>
+    <h2>Y. 粒のストロボ盤<span class="tag ok">OK・コミット済み（2026-12-06）</span></h2>
+    <p><b>回る場面（Spin）</b>：Spin タブで Motor をオンにして、Ball を粒に押し込んでください。</p>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=swerve&amp;pskin=strobe" target="_blank">strobe・Palette<small>?debug=1&amp;fx=swerve&amp;pskin=strobe</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=swerve&amp;pskin=strobe&amp;pskincolor=marble" target="_blank">strobe・Marble<small>?debug=1&amp;fx=swerve&amp;pskin=strobe&amp;pskincolor=marble</small></a>
+    </div>
+    <p><b>大きめの粒</b>（60 粒・Size 20）と<b>ふだんの群れ</b>（16 px）</p>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=marbles&amp;pskin=strobe" target="_blank">大きめ・Palette<small>?debug=1&amp;fx=marbles&amp;pskin=strobe</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=marbles&amp;pskin=strobe&amp;pskincolor=marble" target="_blank">大きめ・Marble<small>?debug=1&amp;fx=marbles&amp;pskin=strobe&amp;pskincolor=marble</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=crowd&amp;pskin=strobe" target="_blank">群れ・Palette<small>?debug=1&amp;fx=crowd&amp;pskin=strobe</small></a>
+    </div>
+    <p><b>Ball のストロボ盤を Palette で</b></p>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=swerve&amp;skin=strobe&amp;skincolor=palette" target="_blank">Ball strobe・Palette<small>?debug=1&amp;fx=swerve&amp;skin=strobe&amp;skincolor=palette</small></a>
+    </div>
+    <ol>
+      <li>2 行目が <code>build=feat/particle-skin-menu@…+dirty</code>。<code>particle_skin=strobe:tint texels=…</code>（Marble なら <code>:own</code>）。Ball は <code>ball_skin=simple:strobe</code>。</li>
+      <li>速く回された粒で、輪が止まる・ゆっくり進む／戻る・ちらつくのが見えるか。面白いか、うるさいか。</li>
+      <li>16 px でも目盛りが目盛りとして見えるか（外の 12 個は 1〜2 px の点になります）。</li>
+    </ol>
+  </section>
+
+  <h3>前回の確認（2026-12-06）: Ball の Skin の色と光沢（<code>feat/particle-skin-menu</code>）</h3>
+  <p class="lead">Ball カードの <code>Skin</code> の下に、Particles カードと同じく色（<code>Palette colors</code> / <code>Marble colors</code>）と <code>Gloss</code> を置きました。
+    <code>Palette colors</code> は粒と同じシンプルなデザインを Ball の <code>Color</code> で着色して描きます（黒い Ball はスレート色）。<code>Marble colors</code>（既定）は今までのビー玉です。
+    <code>Glass</code> は <code>Palette colors</code> だけ、<code>Onionskin</code> と <code>Strobe</code> は今は <code>Marble colors</code> だけ（色の行が灰色になり、描いている方を表示）。
+    下のリンクのあと、メニューの Ball タブでも切り替えてみてください。終わったら「X：…」と一言で返してください。</p>
+
+  <section>
+    <h2>X. Ball の Skin の色と光沢<span class="tag ok">OK・コミット済み（2026-12-06）</span></h2>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=crowd&amp;skin=swirl&amp;skincolor=palette" target="_blank">swirl・Palette<small>?debug=1&amp;fx=crowd&amp;skin=swirl&amp;skincolor=palette</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=crowd&amp;skin=catseye&amp;skincolor=palette" target="_blank">catseye・Palette<small>?debug=1&amp;fx=crowd&amp;skin=catseye&amp;skincolor=palette</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=crowd&amp;skin=glass" target="_blank">glass<small>?debug=1&amp;fx=crowd&amp;skin=glass</small></a>
+    </div>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=crowd&amp;skin=swirl&amp;skincolor=palette&amp;gloss=off" target="_blank">swirl・Palette 光沢なし<small>?debug=1&amp;fx=crowd&amp;skin=swirl&amp;skincolor=palette&amp;gloss=off</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=crowd&amp;skin=swirl&amp;gloss=off" target="_blank">swirl・Marble 光沢なし<small>?debug=1&amp;fx=crowd&amp;skin=swirl&amp;gloss=off</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=crowd&amp;skin=strobe&amp;gloss=off" target="_blank">strobe 光沢なし<small>?debug=1&amp;fx=crowd&amp;skin=strobe&amp;gloss=off</small></a>
+    </div>
+    <div class="links">
+      <a href="./?debug=1&amp;fx=crowd&amp;skin=swirl" target="_blank">比べる：今までのビー玉<small>?debug=1&amp;fx=crowd&amp;skin=swirl</small></a>
+    </div>
+    <ol>
+      <li>2 行目が <code>build=feat/particle-skin-menu@…+dirty</code>。<code>ball_skin=simple:swirl</code>（Palette）、<code>marble:swirl</code>（Marble）、光沢なしなら <code>gloss=off</code>。</li>
+      <li>Palette：Ball の <code>Color</code> を変えると模様の色が変わるか。黒でも模様が見えるか。</li>
+      <li>メニュー：<code>Skin</code> の下の色と <code>Gloss</code> が、Particles カードと同じ並びに見えるか。Skin があるとき <code>Rim</code>（Details）が灰色になるか。</li>
+    </ol>
+  </section>
+
+  <h3>前回の確認（2026-12-06）: 粒のビー玉の試作・3 回目（<code>feat/particle-marble</code>）</h3>
+  <p class="lead">粒を小さなビー玉で描く試作です。<code>?pskin=</code> がデザイン（<code>glass</code> / <code>swirl</code> / <code>catseye</code>）、
+    <code>?pskincolor=</code> が色の付け方：<code>tint</code>（A：明るさの模様 × 粒の色、既定）と <code>own</code>（B：ビー玉の固有の色）。
+    模様は粒ごとの物理の角度で回り、光（縁の陰りとハイライト）は回りません。影は入れていません。丸い粒だけに効きます。2026-12-06 から Particles カードの <code>Skin</code>・<code>Skin color</code>・<code>Gloss</code> でも選べます（URL が優先）。
+    終わったら「W：…」と一言で返してください。</p>
+
+  <section>
+    <h2>W. 粒のビー玉（3 回目）<span class="tag ok">OK・コミット済み（2026-12-06）</span></h2>
+    <p class="lead"><b>3 回目の変更：</b>絵を「粒が画面に描かれる大きさ」に合わせて描き直すようにしました（ぼんやりの残りの原因は、GPU がミップの段を四捨五入で選び、画面の 1 ピクセルに 0.7 テクセルほどしかない段を使うことがあったため。絵を 256 にするだけでは治らない）。
+      表示の <code>texels=</code> がその大きさです。光沢は半径の 0.6 の位置へ（さらに左上）。<code>pgloss=off</code> で光沢なし。下の「光沢なし」の行と見比べてください。
+      <b>追加：</b>光沢に、右下の縁に沿った光の弧を足しました（鋭いとのことで、ボールのグローと同じぼんやりした形に変更）（同じ光の絵の中に描くので、スプライトは増えません。光沢なしでは消えます）。</p>
+    <p class="lead">1 回目の感想（swirl A がいちばん没入感がある、ぼんやり、白い光沢が疲れる、catseye がアーモンド、B の緑、glass B は目玉のよう）を受けて：
+      縁をくっきり（ぼかしは約 1.5 テクセル、ミップの間を混ぜない）、光沢は今の半分の濃さ・2 倍の面積で、上から見て左上 45 度・半径の 1/2 の位置、
+      catseye はボールと同じく S 字にねじれ、B のガラスは緑を弱め、glass B は取り下げ（<code>pskincolor=own</code> でも A で描き、表示も <code>glass:tint</code>）。</p>
+    <p><b>大きめの粒（60 粒・Size 20・Physical collision・重力なし）</b>。Ball で押して転がしてください。</p>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=marbles&amp;pskin=glass" target="_blank">glass・A<small>?debug=1&amp;fx=marbles&amp;pskin=glass</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=marbles&amp;pskin=swirl" target="_blank">swirl・A<small>?debug=1&amp;fx=marbles&amp;pskin=swirl</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=marbles&amp;pskin=catseye" target="_blank">catseye・A<small>?debug=1&amp;fx=marbles&amp;pskin=catseye</small></a>
+    </div>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=marbles&amp;pskin=glass&amp;pgloss=off" target="_blank">glass・A 光沢なし<small>?debug=1&amp;fx=marbles&amp;pskin=glass&amp;pgloss=off</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=marbles&amp;pskin=swirl&amp;pgloss=off" target="_blank">swirl・A 光沢なし<small>?debug=1&amp;fx=marbles&amp;pskin=swirl&amp;pgloss=off</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=marbles&amp;pskin=catseye&amp;pgloss=off" target="_blank">catseye・A 光沢なし<small>?debug=1&amp;fx=marbles&amp;pskin=catseye&amp;pgloss=off</small></a>
+    </div>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=marbles&amp;pskin=swirl&amp;pskincolor=own&amp;pgloss=off" target="_blank">swirl・B 光沢なし<small>?debug=1&amp;fx=marbles&amp;pskin=swirl&amp;pskincolor=own&amp;pgloss=off</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=marbles&amp;pskin=catseye&amp;pskincolor=own&amp;pgloss=off" target="_blank">catseye・B 光沢なし<small>?debug=1&amp;fx=marbles&amp;pskin=catseye&amp;pskincolor=own&amp;pgloss=off</small></a>
+    </div>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=marbles&amp;pskin=swirl&amp;pskincolor=own" target="_blank">swirl・B<small>?debug=1&amp;fx=marbles&amp;pskin=swirl&amp;pskincolor=own</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=marbles&amp;pskin=catseye&amp;pskincolor=own" target="_blank">catseye・B<small>?debug=1&amp;fx=marbles&amp;pskin=catseye&amp;pskincolor=own</small></a>
+    </div>
+    <div class="links">
+      <a href="./?debug=1&amp;fx=marbles" target="_blank">比べる：今の粒<small>?debug=1&amp;fx=marbles</small></a>
+    </div>
+    <p><b>ふだんの群れ（500 粒・Size 8 ＝ 16 px）</b></p>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=crowd&amp;pskin=glass" target="_blank">glass・A<small>?debug=1&amp;fx=crowd&amp;pskin=glass</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=crowd&amp;pskin=swirl" target="_blank">swirl・A<small>?debug=1&amp;fx=crowd&amp;pskin=swirl</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=crowd&amp;pskin=catseye" target="_blank">catseye・A<small>?debug=1&amp;fx=crowd&amp;pskin=catseye</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=crowd&amp;pskin=swirl&amp;pskincolor=own" target="_blank">swirl・B<small>?debug=1&amp;fx=crowd&amp;pskin=swirl&amp;pskincolor=own</small></a>
+      <a href="./?debug=1&amp;fx=crowd" target="_blank">比べる：今の粒<small>?debug=1&amp;fx=crowd</small></a>
+    </div>
+    <p><b>自分の作品で</b>（作業状態を読み込みます。<code>Shape</code> が丸の作品で）</p>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;pskin=swirl" target="_blank">swirl・A<small>?debug=1&amp;pskin=swirl</small></a>
+      <a class="switch" href="./?debug=1&amp;pskin=swirl&amp;pskincolor=own" target="_blank">swirl・B<small>?debug=1&amp;pskin=swirl&amp;pskincolor=own</small></a>
+    </div>
+    <ol>
+      <li>2 行目が <code>build=feat/particle-marble@…+dirty</code>。その下に <code>particle_skin=swirl:tint texels=…</code>（B なら <code>:own</code>、光沢なしなら <code>gloss=off</code>）。今の粒のタブにはこの行がありません。</li>
+      <li>大きめの粒：模様が読めるか、転がるとき回っているのが分かるか、光が回らずに上左に留まって見えるか。</li>
+      <li>ふだんの群れ（16 px）：一粒ずつの模様より、群れ全体がガラス玉の集まりに見えるか。今の粒と比べて暗く・小さく見えないか。</li>
+      <li>A と B：A は <code>Color</code>（パレット）・<code>Vivid</code>・<code>Brightness</code>・速さの光り方がそのまま効きます。B は体の色がパレットを無視します（軌跡・残光はパレットのまま）。</li>
+      <li>メニューで <code>Shape</code> を星などにすると、ビー玉は消えて今の形に戻り、行は <code>(not drawn: star)</code> になります（丸だけに効くため）。</li>
+    </ol>
+    <div class="expect">
+      <p><b>判断してほしいこと:</b> くっきりしたか。光沢あり・なしのどちらが落ち着くか（メニューでは選べるようにする案）。光沢の位置。catseye のねじれと B の緑（2 回目から変えていません）。</p>
+      <p class="measured">確認済み（3 回目）：単体テスト 475/475（絵の大きさの刻みで、使われる段が 1 ピクセルに 1〜1.47 テクセル。光沢なしは光沢だけが消える）、smoke 248/248。電話サイズの画面写真（texels=182、縁がくっきり）、デスクトップへのサイズ変更後（362 に描き直し、正しく表示）、光沢なしを見た。エラーなし。負荷は描き直しのとき（Size を変えたときなど、数回）だけ増える。実機と手ではまだ確かめていません。</p>
+    </div>
+  </section>
+
+  <h3>前回の確認（2026-12-05）: 押し付ける強さを Lab で決める（<code>feat/wall-press-force</code>）</h3>
+  <p class="lead"><b>結果：3x に決まり、メインの定数を 3 倍（8000 → 24000）にしました。Lab の 1x がその新しい強さです。</b>
+    Lab の <code>Settings</code> → Hand に <code>Press strength</code> を足しました。指が玉を壁に押す強さの倍率で、0.5x〜10x（0.5, 0.75, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 8, 10）、1x が今の強さです。
+    メインアプリには出しません。ちょうどよい値が決まったら、その値をメインの定数に書き込みます。終わったら「V：何倍」と一言で返してください。</p>
+
+  <section>
+    <h2>V. 押し付ける強さ（Press strength）<span class="tag ok">3x に決定（2026-12-05）</span></h2>
+    <div class="links">
+      <a class="switch" href="./spin-lab.html" target="_blank">Spin Lab（1x から）<small>spin-lab.html</small></a>
+      <a class="switch" href="./spin-lab.html?press=3" target="_blank">Spin Lab（3x から）<small>spin-lab.html?press=3</small></a>
+      <a class="switch" href="./spin-lab.html?press=5" target="_blank">Spin Lab（5x から）<small>spin-lab.html?press=5</small></a>
+    </div>
+    <ol>
+      <li>2 行目が <code>build=feat/wall-press-force@…</code> であること。オーバーレイに <code>wall_press=0.00 x1</code>（<code>?press=3</code> なら <code>x3</code>）。</li>
+      <li><code>Motor</code> を入れ <code>Motor speed</code> を 200〜300 rpm ほどに。回り切ってから玉を持って壁へ押し込み、音の下がり方を聞く。</li>
+      <li><code>Settings</code> → Hand の <code>Press strength</code> を 3x、4x、5x と変えて同じように押す。軽く押したとき・強く押したときの両方。</li>
+      <li><code>Motor</code> を切って回した玉を押し付けたときの止まり方も、同じ倍率で見る。</li>
+      <li><code>Wall friction</code> を切ると <code>Press strength</code> は薄くなる（壁が掴まないので効かない）。</li>
+    </ol>
+    <div class="expect">
+      <p><b>判断してほしいこと:</b> どの倍率がちょうどよいか（3〜5x のつもりで）。強くするほど浅い押し込みで止まるので、指で加減できる幅が狭くなります。敏感すぎると感じたら教えてください（「最大になる深さ」を別のつまみにする案があります）。</p>
+      <p class="measured">確認済み：単体テスト 460/460（1x は今まで通り。モーターなしの止まり方と、モーターありの下がり方が倍率に比例。3x で 3 倍下がり、Weight 1000 でも同じ。プリセットには入らない）、smoke 247/247（パネルの <code>Press strength</code> が 1 行に収まり、3x がオーバーレイの <code>x3</code> に出る。<code>?press=2.5</code>。<code>Wall friction</code> オフで薄くなる）。画面写真（電話・PC）を見た。実機と手ではまだ確かめていません。</p>
+    </div>
+  </section>
+
+  <h3>前回の確認（2026-12-05）: 壁に押し付けたとき、重い玉だけ遅くなる問題（<code>feat/wall-press-force</code>）</h3>
+  <p class="lead">指は玉の <code>Weight</code> によらず<b>同じ力</b>で押すようにしました。今までは、どの重さにも同じ加速度を与えていたため、重い玉ほど強く押され、モーターに対して大きく遅くなっていました。
+    既定の重さ（100）の玉は今までと全く同じです。<code>?wallpress=accel</code> を付けると今までの押し方に戻ります。終わったら「U：…」と一言で返してください。</p>
+
+  <section>
+    <h2>U. 軽い玉と重い玉を壁に押し付ける（新しい Lab で）<span class="tag ok">OK（2026-12-05）</span></h2>
+    <div class="links">
+      <a class="switch" href="./spin-lab.html?weight=1000" target="_blank">標準・重い玉（1000）<small>spin-lab.html?weight=1000</small></a>
+      <a class="switch" href="./spin-lab.html?weight=1000&amp;wallpress=accel" target="_blank">今までの押し方・重い玉<small>spin-lab.html?weight=1000&amp;wallpress=accel</small></a>
+      <a class="switch" href="./spin-lab.html?weight=10" target="_blank">標準・軽い玉（10）<small>spin-lab.html?weight=10</small></a>
+      <a class="switch" href="./?debug=1" target="_blank">メインアプリ（左上に build 行）<small>?debug=1</small></a>
+    </div>
+    <ol>
+      <li>2 行目が <code>build=feat/wall-press-force@…</code> であること。</li>
+      <li>新しい Lab：下のバーは <code>Motor</code>、<code>Motor speed</code>、<code>Weight</code>、<code>Reset</code>、<code>Settings</code> だけ。残りは <code>Settings</code> の中（手・玉・場・音）。玉は半径 120、<code>Spin damping</code> は 0 で、表示に <code>ball_radius=120 weight=… spin_damping=0</code>。</li>
+      <li>まず条件が揃ったか：<code>Motor</code> を入れ <code>Motor speed</code> を右端 1000 rpm に。<code>Weight</code> 10 / 100 / 1000 のどれでも、回り切ると同じ高さの音（<code>f=</code> が同じ）。重い玉ほど回り切るまで長い（半径 120 なので、100 で 1 秒余り、1000 では 10 秒以上）。</li>
+      <li><code>Motor speed</code> を 200〜300 rpm ほどに。<code>Settings</code> の Field で <code>Wall friction</code> が入ったまま（紫）なのを見て <code>Close</code>。</li>
+      <li>玉を持って左の壁へ、指を壁の少し向こうまで押し込む。オーバーレイの <code>wall_press=</code> が 0.1〜0.3 くらい（半径 120 なので、指を 12〜36 px 押し込む）。</li>
+      <li><b>標準</b>：重い玉も、バーの <code>Weight</code> を 100 や 10 にした玉も、だいたい同じくらい遅くなる。重い玉はそこへ<b>ゆっくり</b>落ちていき、離すとゆっくり戻る。</li>
+      <li><b>今までの押し方</b>：重い玉だけ大きく遅くなるか止まる（今まで見えていた現象）。オーバーレイは <code>wall_press=0.20 accel</code> のように <code>accel</code> が付く。</li>
+      <li>メインアプリ（<a href="./?debug=1">?debug=1</a>）でも：Wall friction と Ball の Friction を上げ、Motor を入れて Weight 0.1 / 1 / 10 / 100 の玉を同じように押し付ける。前に見えた「軽い方が下がる」が消え、どの重さもほぼ同じ周波数に落ち着く（2026-12-05 に直したもの）。</li>
+      <li><code>Motor</code> を切って、回した玉を壁に押し付ける：標準では重い玉は長く回り続け、軽い玉（10）は触れただけでほぼ止まる。</li>
+    </ol>
+    <div class="expect">
+      <p><b>判断してほしいこと:</b> 新しい Lab の操作のしやすさ（バーの 5 つ、<code>Settings</code> の開き方と閉じ方、iPad で横から出る画面、電話で下から出る画面）。半径 120 の大きさ。重さによらず同じだけ遅くなるのが自然に感じるか。軽い玉が一瞬で止まるのは困らないか（Weight 10 未満では押し加減が利きにくくなります）。<code>Rub</code>（指でこする）も今は重さによらず同じ速さで回り始めます。こちらも揃えるかは別に決めます。</p>
+      <p class="measured">確認済み：単体テスト 456/456（押す強さは 100 / Weight 倍、<code>accel</code> では 1 倍。モーターなし：0.5 秒で Weight 100 は今まで通り、1000 は 10 分の 1 しか落ちず、10 は止まる。モーターあり（15 rad/s、押し 0.1）：Weight 100 と 1000 が同じだけ遅くなり、10 もほぼ同じ（ステップの粗さで 4 分の 1 ほど大きい）。<code>accel</code> では 1000 が止まる。既定の玉は変わらず golden hash も同じ）、smoke 245/245（Lab のオーバーレイが <code>wall_press=0.00</code> / <code>0.00 accel</code> / <code>off</code>）。実機と手ではまだ確かめていません。</p>
+    </div>
+  </section>
+
+  <h3>前回の確認（2026-12-05）: スピン音のステレオ、新しい既定の音色、声ごとの <code>Volume</code>（<code>feat/spin-stereo-volume</code>）</h3>
+  <p class="lead">合意した 3 つを入れました。(1) <code>Output</code> が Stereo のとき、スピン音が Ball の左右の位置から聞こえる（衝突音と同じ規則、幅 0.8、0.03 秒で滑らかに移動）。Mono は今まで通り。
+    (2) スピン音は<b>既定でオン</b>：Hum（60 /turn）、Sine + Sine、1.25、0.5、<code>Volume</code> +6 dB。古いプリセット（ファクトリーを含む）も既定に合わせて鳴ります。Spin Lab は Whirr、Sawtooth + Square のまま。
+    (3) Audio の各タブの最後に <code>Volume</code>：<code>Off</code>、-20 dB〜+12 dB を 1 dB 刻み、<code>0 dB</code> が今までの音量。スピン音の <code>Volume</code> は Spin sound が Off の間は薄くなります。
+    (4) Spin タブ：<code>Spin drive</code> を <code>Motor speed</code> に改名、スライダーの上に <code>L</code> <code>0</code> <code>R</code>、値は <code>0</code>（brake なし）、<code>off ·</code> をやめて Motor オフの間は行を薄く、<code>Spin by hand</code> と <code>Motor</code> を 1 行に。
+    (5) <code>Motor speed</code> の目盛り：10 倍ごとに 1, 2, 3, 4, 5, 6, 8（片側 22 段）で 1〜1000 rpm、メインも 1000 rpm まで。値の <code>R</code> <code>L</code> をやめ、Spin Lab にも <code>L 0 R</code>。<code>L 0 R</code> の文字は PC と iPad で 1 段大きく。
+    終わったら「T：…」と一言で返してください。</p>
+
+  <section>
+    <h2>T. スピン音のステレオ・新しい既定・Volume<span class="tag ok">OK（2026-12-05）</span></h2>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=swerve" target="_blank">メインアプリ（Audio → Spin）<small>?debug=1&amp;fx=swerve</small></a>
+      <a class="switch" href="./spin-lab.html?spinsound=whirr" target="_blank">Spin Lab（Whirr、左右も）<small>spin-lab.html?spinsound=whirr</small></a>
+    </div>
+    <ol>
+      <li>2 行目が <code>build=feat/spin-stereo-volume@…</code> であること。</li>
+      <li>ヘッドホンか左右の離れたスピーカーで。Settings → Audio の <code>Output</code> は Stereo。</li>
+      <li>Audio → Spin タブ：何も触らずに <code>Spin sound</code> が <code>Hum</code>、<code>Wave 1</code> <code>Wave 2</code> は Sine、<code>Pitch ratio</code> 1.25、<code>Mix</code> 0.50、<code>Volume</code> <code>+6 dB</code>。Ball が回るとオーバーレイの <code>spin_sound=hum N=60 … wave=sine+sine …</code> の最後に <code>pan=</code> が出る（止まっている Ball は無音）。</li>
+      <li>Spin タブ（設定）：<code>Spin by hand</code> と <code>Motor</code> が 1 行。<code>Motor speed</code> の上に <code>L</code> <code>0</code> <code>R</code>。Motor オフの間は行が薄く値は <code>0</code>。Motor オンでゆっくり右へ：<code>1 rpm</code>、<code>2 rpm</code> … <code>8 rpm</code>、<code>10 rpm</code> … <code>600 rpm</code>、<code>800 rpm</code>、右端が <code>1000 rpm</code>（左へも同じ、<code>L</code> <code>R</code> は付かない）。電話幅でも右にはみ出さず、名前も 1 行。真ん中は <code>0</code>。<code>L 0 R</code> の文字は PC と iPad では電話より 1 段大きい。300〜1000 rpm の段の細かさ、1〜8 rpm に場所を取りすぎていないか。</li>
+      <li>1000 rpm で回る Ball：見た目（ビー玉やストロボ盤）、粒の弾かれ方、Hum が 1000 Hz まで上がった音。ファクトリーのプリセットを何本か（720 rpm までは前回確かめましたが、1000 rpm はメインでは未確認）。</li>
+      <li>Ball を回して（Spin タブの <code>Motor</code> オンでも、指で回して投げても）左右に動かす：音が Ball の側から聞こえ、投げると左右に流れる。プチッという音が出ないか。<code>pan=</code> は左の壁に寄るほど -0.80 に、右に寄るほど 0.80 に近づく。</li>
+      <li>柔らかい既定の音：止まりかけはプチプチにならず、低くなって消える（電話のスピーカーでは低い所はほとんど聞こえません）。</li>
+      <li><code>Output</code> を Mono に：音は真ん中に戻り、<code>pan=</code> が消える。鳴っている最中に切り替えても途切れ方が気にならないか。Stereo に戻す。</li>
+      <li>各タブの <code>Volume</code>：Ball タブで <code>Off</code> にすると Ball の当たる音だけ消え、粒の音は残る。Particle タブで上げ下げすると粒の音だけ変わる。Spin タブで +12 dB まで上げて、群れの中でのスピン音の聞こえ方。</li>
+      <li>Ball / Particle を +12 dB にして粒の多いプリセットで：音が割れる（バリバリ）かどうか。オーバーレイの <code>audio_possible_clip_frames</code> が増えるかも見ます（リミッターは入れていません）。</li>
+      <li><code>Volume</code> を変えてプリセットに保存し、読み直すと戻る。古いプリセットは Ball と Particle が <code>0 dB</code>、スピン音が Hum の <code>+6 dB</code> で読み込まれる。ファクトリーのプリセットを何本か開いて、回る Ball のハミングが作品の邪魔にならないか。</li>
+      <li>Spin Lab：<code>Motor speed</code> の上にも <code>L 0 R</code>、右端 <code>1000 rpm</code>。始まりは今まで通り Whirr、Sawtooth + Square。メインの <code>Output</code> に従い、Stereo なら Ball の位置から聞こえる（オーバーレイに <code>pan=</code>）。</li>
+    </ol>
+    <div class="expect">
+      <p><b>判断してほしいこと:</b> スピン音が左右に動く感じ（幅 0.8 で十分か）。既定でオン・+6 dB の柔らかさと大きさ。<code>Volume</code> の範囲と 1 dB 刻みの使いやすさ。大きくしたときの割れ。<code>Motor speed</code> の名前と <code>L 0 R</code> の見やすさ。目盛り 1, 2, 3, 4, 5, 6, 8 の刻み（細かすぎれば 1 の位を間引けます）と 1000 rpm。</p>
+      <p class="measured">確認済み：単体テスト 453/453（dB の目盛りと文字、<code>Off</code>、プリセットへの保存と古いプリセット、モノラルではパナーなし、ステレオでは 2 つのオシレーターが 1 つのパナーを通り最初は即座に、その後は 0.03 秒で移動、<code>Output</code> を変えると作り直し、クリップの見積もりはスピーカーごとの割合、Volume は自分の声だけを変え <code>Off</code> は他の声を変えない、既定は Hum オン +6 dB、<code>Motor speed</code> は 1〜1000 rpm の 22 段で値の文字は <code>0</code> と <code>1000 rpm</code>、上限はメインも Lab も 1000 rpm、以前の 720 rpm は 800 の位置に表示。プリセットの golden hash は新しい既定値と 3 つの Volume だけで変化）、smoke 244/244（PC と 360 px：Spin タブの 7 行、Hum で始まり Sine + Sine、各タブの最後が <code>Volume 0 dB / 0 dB / +6 dB</code>、全 12 本の Audio スライダーの値が 1 行に収まる、ステレオで <code>pan=</code>、Lab も。設定の Spin タブ：トグル 2 つが 1 行、<code>L,0,R</code>、Motor オフで薄い、<code>1000 rpm</code> と名前が 1 行に収まる。Lab にも <code>L,0,R</code>）。PC と 360 px の画面写真を見ました（目盛りを変える前）。耳と実機ではまだ確かめていません。</p>
+    </div>
+  </section>
+
+  <h3>前回の確認（2026-12-05）: Audio の区切り線、Wave の横並び、値の折り返し（<code>feat/spin-sound-app</code>）</h3>
+  <p class="lead"><code>Ball</code> <code>Particle</code> <code>Spin</code> の下に区切り線を入れ、Spin タブの <code>Wave 1</code> と <code>Wave 2</code> を 1 行に並べました。
+    スライダーの値（<code>1.25 · major 3rd</code> など）が動かしても折り返さないよう、値の欄を広げました。終わったら「S：…」と一言で返してください。</p>
+
+  <section>
+    <h2>S. 区切り線・Wave の横並び・値が 1 行のまま<span class="tag ok">問題なし（2026-12-05）</span></h2>
+    <div class="links">
+      <a class="switch" href="./?debug=1" target="_blank">メインアプリ（Audio → Spin）<small>?debug=1</small></a>
+    </div>
+    <ol>
+      <li>2 行目が <code>build=feat/spin-sound-app@…</code> であること。</li>
+      <li>Settings → Audio：3 つのボタンの下に細い線がある。</li>
+      <li>Spin タブで <code>Spin sound</code> を Hum に：<code>Wave 1</code> と <code>Wave 2</code> が 1 行に並び、どちらの選択肢も読める。</li>
+      <li><code>Marks</code> と <code>Pitch ratio</code> を端から端まで動かす：値が 2 行にならない（<code>0.50 · octave below</code> が最長）。スライダーが短くなりすぎていないか。</li>
+      <li>Ball / Particle タブの <code>Sound Len.</code> を右端へ：<code>1000ms</code> が欄からはみ出さない（電話幅）。</li>
+    </ol>
+    <div class="expect">
+      <p><b>判断してほしいこと:</b> 線の濃さ、Wave の並びの見やすさ、Spin タブのスライダーの長さ。</p>
+      <p class="measured">確認済み：単体テスト 446/446、smoke 241/241（Audio の全 9 本のスライダーを端から端まで動かし、値が 1 行で欄に収まる。PC と 360 px の電話幅。この検査で電話幅の <code>1000ms</code> のはみ出しも見つけて直しました）。PC と電話幅の画面写真を見ました。実機ではまだ見ていません。</p>
+    </div>
+  </section>
+
+  <h3>前回の確認（2026-12-05）: Audio のタブを 1 段に、Spin drive をキリのよい目盛りで 720 rpm まで（<code>feat/spin-sound-app</code>）</h3>
+  <p class="lead">Audio の <code>Ball</code> <code>Particle</code> <code>Spin</code> を 1 段に並べました。
+    <code>Spin drive</code> の目盛りを 0.5, 0.6, 0.8, 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10 … 300, 400, 500, 600, 720 rpm にしました（片側 33 段、上限 720 rpm = 毎秒 12 回転）。
+    Spin Lab は同じ目盛りで 1000 rpm まで。終わったら「R：…」と一言で返してください。</p>
+
+  <section>
+    <h2>R. タブ 1 段と Spin drive の目盛り<span class="tag ok">問題なし（2026-12-05）</span></h2>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=swerve" target="_blank">メインアプリ<small>?debug=1&amp;fx=swerve</small></a>
+      <a class="switch" href="./spin-lab.html?spinsound=whirr" target="_blank">Spin Lab（1000 rpm まで）<small>spin-lab.html?spinsound=whirr</small></a>
+    </div>
+    <ol>
+      <li>2 行目が <code>build=feat/spin-sound-app@…</code> であること。</li>
+      <li>Settings → Audio：<code>Ball</code> <code>Particle</code> <code>Spin</code> の 3 つが 1 段に並ぶ（PC と電話幅の両方）。</li>
+      <li>Spin タブで <code>Motor</code> オン、<code>Spin drive</code> をゆっくり右へ。表示が <code>R 0.5 rpm</code> から順にキリのよい数で上がり、右端が <code>R 720 rpm</code>。左へも同じ（<code>L …</code>）。真ん中の数段は <code>0 brake</code>。</li>
+      <li>720 rpm で回る Ball の見た目（Skin のビー玉やストロボ盤が、止まって見えたり逆に回って見えたりしないか）と、粒の弾かれ方。スピン音を Whirr にすると、音も Lab と同じように上がる。</li>
+      <li>前に保存したプリセットで <code>Spin drive</code> を使っていれば、読み込んでも回り方は同じ（表示は <code>R 382 rpm</code> のように以前の値のまま。スライダーを触るとキリのよい数に移ります）。</li>
+    </ol>
+    <div class="expect">
+      <p><b>判断してほしいこと:</b> 目盛りの並びが読みやすいか、刻みが粗すぎないか。720 rpm の速さと見た目。</p>
+      <p class="measured">確認済み：単体テスト 446/446（全段がキリのよい数、刻みは 11〜39 %、上限はメイン 720・Lab 1000、0 の付近の遊び、以前の値は最も近い段に表示）、smoke 237/237（Audio のタブが 1 段、Spin drive の右端が <code>R 720 rpm</code>、Lab は <code>R 1000 rpm</code>）。全ファクトリープリセットで最大速度 40 rad/s と 720 rpm を 20 秒ずつ比べ、値が壊れる粒は 0、場外に一瞬出て戻される粒の数はほぼ同じ（群れの多い作品では減少）。実機ではまだ見ていません。</p>
+    </div>
+  </section>
+
+  <h3>前回の確認（2026-12-05）: メインアプリのスピン音（<code>feat/spin-sound-app</code>）</h3>
+  <p class="lead">Spin Lab のスピン音を、メインアプリの Audio カードに 3 つ目のタブ <code>Spin</code> として入れました。
+    行は <code>Spin sound</code>（Off / Hum / Whirr / Whistle / Custom）、<code>Marks</code>（1 回転あたりの印の数、Lab の N）、
+    <code>Wave 1</code>、<code>Wave 2</code>、<code>Pitch ratio</code>、<code>Mix</code>。既定は Off で、Off の間は下の 5 行が薄く表示されます。
+    終わったら「Q：…」と一言で返してください。</p>
+
+  <section>
+    <h2>Q. メインアプリのスピン音<span class="tag ok">良い感じ（2026-12-05）</span></h2>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=swerve" target="_blank">メインアプリ（Audio → Spin）<small>?debug=1&amp;fx=swerve</small></a>
+      <a class="switch" href="./spin-lab.html?spinsound=whirr" target="_blank">比べる: Spin Lab（Whirr）<small>spin-lab.html?spinsound=whirr</small></a>
+    </div>
+    <ol>
+      <li>2 行目が <code>build=feat/spin-sound-app@…</code> であること（サーバーを再起動していれば）。</li>
+      <li>Settings → Audio。タブが <code>Ball</code> <code>Particle</code> <code>Spin</code> の 3 つ。<code>Spin</code> を押すと 6 行。<code>Spin sound</code> は Off、下の 5 行は薄い。</li>
+      <li><code>Spin sound</code> を <code>Whirr</code> に。5 行が使えるようになり、<code>Marks</code> は <code>120 /turn</code>。オーバーレイに <code>spin_sound=whirr N=120 …</code> の行が出る（Off の間は出ません）。</li>
+      <li>Spin タブで <code>Motor</code> オン、<code>Spin drive</code> を右へ。Lab と同じように、回転に合わせて音が上がる。指で回して離しても鳴り、止まりかけでプチプチになる。</li>
+      <li>Audio の見出しの <code>Sound</code> をオフにすると、スピン音も止まる。</li>
+      <li>Dots の多いプリセットで、衝突音の中でスピン音が聞こえるか（埋もれすぎ、大きすぎがないか）。</li>
+      <li><code>Marks</code> や <code>Wave</code> を変えて、プリセットに保存して読み直すと、そのまま戻る。古いプリセットは Off で読み込まれます。</li>
+      <li>（任意）My Panel に <code>Spin sound</code> を拾って、Spin タブの <code>Motor</code> と並べられる。</li>
+    </ol>
+    <div class="expect">
+      <p><b>判断してほしいこと:</b> Audio の <code>Spin</code> タブで探しやすいか。Lab と同じ音か。群れの中での音量（今は衝突音の最大 0.05 に対して 0.02 で固定）。</p>
+      <p class="measured">確認済み：単体テスト 446/446（既定は Off で N 120 の Lab の音色、名前付きの選択が Marks を決める、Marks を動かすと名前か Custom になる、プリセットへの保存と古いプリセットの読み込み、範囲外の値、オーバーレイの行は On の間だけ。プリセットの golden hash は新しい 6 項目の既定値だけで変化）、smoke 237/237（デスクトップと 360px 電話幅で 3 タブ・6 行・Off で薄い・Hum で 60・オーバーレイの行、モーターで回すと音量が 0 より大きい）。耳と実機ではまだ見ていません。</p>
+    </div>
+  </section>
+
+  <h3>前回の確認（2026-12-05）: モーターの <code>Torque</code>（<code>feat/motor-torque</code>）</h3>
+  <p class="lead">モーターの強さを変える <code>Torque</code> を足しました（0.1x〜10x、既定 1x = これまでのモーター）。
+    <code>Spin drive</code> が電圧（どこまで回すか）、<code>Torque</code> がモーターの強さ（どれだけ速くそこへ行くか）です。
+    変わるのは回り始めの速さ、0 でのブレーキの強さ、粒や壁が引きずるときの粘りだけです。終わったら「P：…」と一言で返してください。</p>
+
+  <section>
+    <h2>P. Torque<span class="tag ok">OK（2026-12-05）</span></h2>
+    <div class="links">
+      <a class="switch" href="./spin-lab.html?weight=1000&amp;spinsound=hum" target="_blank">重い Ball、1x<small>spin-lab.html?weight=1000&amp;spinsound=hum</small></a>
+      <a class="switch" href="./spin-lab.html?weight=1000&amp;torque=10&amp;spinsound=hum" target="_blank">重い Ball、10x<small>spin-lab.html?weight=1000&amp;torque=10&amp;spinsound=hum</small></a>
+      <a class="switch" href="./spin-lab.html?torque=0.1&amp;spinsound=hum" target="_blank">ふつうの Ball、0.1x（レコード盤のような立ち上がり）<small>spin-lab.html?torque=0.1&amp;spinsound=hum</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=swerve" target="_blank">メインアプリ（Spin タブ）<small>?debug=1&amp;fx=swerve</small></a>
+    </div>
+    <ol>
+      <li>2 行目が <code>build=feat/motor-torque@…</code> であること（サーバーを再起動していれば）。</li>
+      <li>Spin Lab のバーで <code>Spin drive</code> の隣に短い <code>Torque</code>。<code>Motor</code> がオフの間は薄く表示。URL の値がそのまま出る（<code>3.00x</code> など）。</li>
+      <li>重い Ball（Weight 1000）で <code>Motor</code> オン、<code>Spin drive</code> を右へ。1x では数秒かかり、10x ではふつうの Ball の 1x と同じ速さで上がる。音の上がり方でもわかります。</li>
+      <li><code>Spin drive</code> を 0 に戻すとブレーキ。<code>Torque</code> が強いほど速く止まる。</li>
+      <li>Dots を増やして Ball に粒を押し当てる（または壁に押し付ける）と、<code>Torque</code> が弱いほど回転が落ちやすい。</li>
+      <li>メインアプリ：Spin タブの並びが <code>Spin by hand</code>、<code>Motor</code>、<code>Spin drive</code>、<code>Torque</code>、<code>Spin damping</code>…。<code>Motor</code> オンでオーバーレイに <code>torque=1.00x</code>。プリセットに保存され、古いプリセットは 1x で読み込まれます。</li>
+    </ol>
+    <div class="expect">
+      <p><b>判断してほしいこと:</b> 重い Ball を強く回せるか。強さの幅（0.1x〜10x）が足りるか、広すぎるか。名前 <code>Torque</code> がわかりやすいか。</p>
+      <p class="measured">確認済み：単体テスト 442/442（Torque で立ち上がり時間が割られる、Weight 1000・10x が Weight 100・1x と一致、0 でのブレーキが Torque に比例、Motor オフでは何もしない、1x はこれまでと同じ。古いプリセットは 1x、範囲外は端に収まる。Lab の <code>?torque=</code>）、smoke 230/230（Spin タブの並び、Motor オフで灰色、上端で <code>10.0x</code>、オーバーレイの <code>torque=</code>、Lab のバーが電話幅でも収まる）。耳と実機ではまだ見ていません。</p>
+    </div>
+  </section>
+
+  <h3>前回の確認（2026-12-05）: N スライダー、1000 rpm、重さで変わるモーター（<code>feat/spin-sound</code>）</h3>
+  <p class="lead">スピン音の N を自由に変えられるようにし、Spin Lab の回転を 1000 rpm まで上げ、モーターを本物のトルクにしました。
+    重い Ball ほど回り始め（とブレーキ）がゆっくりになります。既定の Ball は 0.25 秒（以前は大きさによらず 1 秒）。
+    これはメインアプリのモーターも同じです。終わったら「O：…」と一言で返してください。</p>
+
+  <section>
+    <h2>O. N スライダー・1000 rpm・Weight<span class="tag ok">OK（2026-12-05）</span></h2>
+    <div class="links">
+      <a class="switch" href="./spin-lab.html?spinsound=hum" target="_blank">Spin Lab（Hum）<small>spin-lab.html?spinsound=hum</small></a>
+      <a class="switch" href="./spin-lab.html?weight=1000&amp;spinsound=hum" target="_blank">重い Ball（Weight 1000）<small>spin-lab.html?weight=1000&amp;spinsound=hum</small></a>
+      <a class="switch" href="./spin-lab.html?n=4" target="_blank">N=4（1 周 4 回のカチカチ）<small>spin-lab.html?n=4</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=swerve" target="_blank">メインアプリ（Spin タブの Motor）<small>?debug=1&amp;fx=swerve</small></a>
+    </div>
+    <ol>
+      <li>2 行目が <code>build=feat/spin-sound@…</code> であること（サーバーを再起動していれば）。</li>
+      <li>バーの <code>Weight</code>（10 / 30 / 100 / 300 / 1000）を変えて <code>Motor</code> オン、<code>Spin drive</code> を右へ。重いほど音がゆっくり上がる。10 ならほぼ一瞬、1000 なら数秒（半径 60 の Lab の Ball で 0.33 秒 × Weight/100）。</li>
+      <li><code>Spin drive</code> の右端が <code>R 1000 rpm</code>。速い回転で絵がどう見えるか（止まって見える、逆に回って見える）、粒がどう飛ぶか。</li>
+      <li><code>Tone</code> の 2 段目の最初が <code>N</code>。動かすと <code>Spin sound</code> が <code>Custom</code> に、60 / 120 / 360 で軽く止まり Hum / Whirr / Whistle に戻る。小さい N（1〜12）で、速く回しても「カチカチ」。</li>
+      <li>メインアプリでも Spin タブの <code>Motor</code> の立ち上がりが速くなっている（既定の Ball で 0.25 秒）。Ball タブの <code>Weight</code> を上げると遅くなる。</li>
+    </ol>
+    <div class="expect">
+      <p><b>判断してほしいこと:</b> トルク感（立ち上がりの速さと、重さでの変わり方）。1000 rpm で見え方・飛び方に困ることがないか。N の範囲。</p>
+      <p class="measured">確認済み：単体テスト 439/439（立ち上がり時間が慣性に比例：Weight 10 倍で 10 倍、半径 2 倍で 4 倍、Weight 1000 の Ball が式どおり遅い。N の目盛りと名前。Lab の 1000 rpm と Weight）、smoke 228/228（Lab の右端 <code>R 1000 rpm</code>、N スライダーで Custom、メインの Motor も通る）。Lab の場面で 20 秒、1000 rpm でも粒は壁を抜けなかった（Weight 10 で粒は最大約 6300 px/s）。耳と実機ではまだ見ていません。</p>
+    </div>
+  </section>
+
+  <h3>前回の確認（2026-12-05）: スピン音（<code>feat/spin-sound</code>、Spin Lab）</h3>
+  <p class="lead">Ball が回っている間、回転に合わせて鳴り続ける音を Spin Lab に入れました。
+    高さは「1 回転に N 個の刻み」が毎秒いくつ通るか（N=60 / 120 / 360 の 3 案）。
+    低いところでは鋸波・矩形波の刻みが「プチプチ」と 1 つずつ聞こえ、速くなると「ブーン」につながります。
+    3 案を聞き比べて、メインアプリの既定をどれにするか決めてください。終わったら「N：hum がいい」のように一言で返してください。</p>
+
+  <section>
+    <h2>N. スピン音の聞き比べ<span class="tag ok">全て大変良い（2026-12-05）</span></h2>
+    <div class="links">
+      <a class="switch" href="./spin-lab.html?spinsound=hum" target="_blank">Hum（N=60）<small>spin-lab.html?spinsound=hum</small></a>
+      <a class="switch" href="./spin-lab.html?spinsound=whirr" target="_blank">Whirr（N=120）<small>spin-lab.html?spinsound=whirr</small></a>
+      <a class="switch" href="./spin-lab.html?spinsound=whistle" target="_blank">Whistle（N=360）<small>spin-lab.html?spinsound=whistle</small></a>
+    </div>
+    <ol>
+      <li>左上の表示の 2 行目が <code>build=feat/spin-sound@…</code> であること。一度画面に触れて音を出せる状態に（<code>audio=running</code>）。</li>
+      <li>下の段に <code>spin_sound=hum N=60 f=…Hz wave=sawtooth+square ratio=1.250 mix=0.50 level=…</code>。止まっていると <code>f=0Hz level=0.000</code>（無音）。</li>
+      <li>Ball を回す（指でも、バーの <code>Motor</code> をオンにして <code>Spin drive</code> でも）。回転とともに音が上がり、大きくなる。<code>f=</code> は回転の速さに比例する。</li>
+      <li>手を離して <code>Motor</code> をオフ：回転が落ちるにつれ、音が下がりながら小さくなり、最後は「プチ、プチ」と粒になって消える（0.5 rad/s 未満で無音）。</li>
+      <li>バーの <code>Spin sound</code> で 3 案を切り替えられる。<code>Tone</code> を押すと 2 段目が開く：<code>Wave 1</code>・<code>Wave 2</code>（波形）、<code>Pitch ratio</code>（2 つめの音の高さの比。1/2、1、6/5、5/4、4/3、3/2、5/3、2 で軽く止まり、名前が出る）、<code>Mix</code>（2 つめの音量の比。動かしても全体の大きさは変わらない）。</li>
+      <li>壁や粒に当たる音は今までどおり鳴り、スピン音に切られない。</li>
+    </ol>
+    <div class="expect">
+      <p><b>聞いてほしいこと:</b> 3 案のどれが「回っている」感じで、耳が疲れないか。止まり際のプチプチの気持ちよさ。C:E（1.25）の重なりの具合。</p>
+      <p class="measured">確認済み：単体テスト 436/436（高さ＝N×回転数、床と上限、Mix で合計が変わらないこと、比の目盛り、URL）、smoke 226/226（デスクトップとスマホ幅：Hum で <code>f=</code> が N=60 の式どおり、Tone で 2 段目が開き、比が 3/2 で止まる、実際のクリックで音が起動して <code>level=0.020</code>、バーが画面に収まる）。耳ではまだ聞いていません。</p>
+    </div>
+  </section>
+
+  <h3>前回の確認（2026-12-05）: Ball カードの整理と <code>Skin</code>（<code>feat/spin-tab</code>）</h3>
+  <p class="lead">Ball カードを整理し、ビー玉を設定から選べるようにしました。動きは何も変わりません。
+    My Panel に入れていた項目は、そのまま残ります。
+    終わったら「M OK」のように、並びや選びやすさで気になったことを一言で返してください。</p>
+
+  <section>
+    <h2>M. Ball カードの並びと Skin<span class="tag ok">OK（2026-12-05）</span></h2>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=swerve" target="_blank">ふだんのアプリ（Plain から）<small>?debug=1&amp;fx=swerve</small></a>
+    </div>
+    <ol>
+      <li>左上の表示の 2 行目が <code>build=feat/spin-tab@…+dirty</code> であること。</li>
+      <li>Ball タブの上の段：<code>Size</code>、<code>Weight</code>、<code>Color</code>、<code>Skin</code>、<code>Shape</code>、その下に Rays / Trail / Afterglow。</li>
+      <li><code>Skin</code> は <code>Plain</code>（いままでの色の Ball）、<code>Swirl</code>、<code>Cat's eye</code>、<code>Onionskin</code>、<code>Strobe</code>。選ぶとすぐ Ball が変わり、左上に <code>ball_skin=…</code> が出る。<code>Plain</code> に戻すと消える。</li>
+      <li><code>Shape</code> を Star などにすると、Skin の行が <code>Skin · circle only</code> になり薄くなる（ビー玉は Circle のときだけ）。Circle に戻すと元どおり。</li>
+      <li><code>Details</code>：<code>Motion</code> は <code>Ball mode</code>、<code>Damping</code> だけ。その下に <code>Weave</code> のスイッチが見出しのグループ。オンにすると <code>Agility</code>、<code>Sight</code>、<code>Walls</code> が出て、オフで畳まれる（Rays と同じ）。</li>
+      <li><code>Color</code> は <code>Rim</code> と <code>Opacity</code>。<code>Shape</code> は <code>Turn</code>（Sparkle のときは <code>Curve</code> も）。</li>
+      <li>Particles タブ：上の段に <code>Weight</code>（Size の下）。Details の <code>Color</code> の最後に <code>Opacity</code>。</li>
+      <li>Skin を選んでプリセットに保存し、別のプリセットを経て読み込み直すと、その Skin に戻る。古いプリセットは <code>Plain</code>。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> よく使う Weight と見た目の Skin が上にあり、Details は「動き・Weave・色・形」の順で迷わない。</p>
+      <p class="measured">確認済み：単体テスト 430/430（プリセットの golden は <code>ballSkin: "off"</code> の 1 項目分だけ変化、外すと前の値）、smoke 224/224（Ball の上の段と Details の並び、Weave の開閉、Skin の選択肢と circle only はデスクトップ幅。Particles の上の段と、Skin で表示が <code>ball_skin=marble:swirl</code> になり Plain で消えることはデスクトップとスマホ幅）。</p>
+    </div>
+  </section>
+
+  <h3>前回の確認（2026-12-04）: 設定の Spin タブ（<code>feat/spin-tab</code>）</h3>
+  <p class="lead">回転の設定を、新しい <b>Spin</b> タブ（Ball の右隣）にまとめました。動き・値・プリセットは何も変わりません。並べ替えだけです。
+    My Panel に入れていた回転の項目は、そのまま残ります。
+    終わったら「L OK」のように、見つけにくさや並びで気になったことを一言で返してください。</p>
+
+  <section>
+    <h2>L. Spin タブ<span class="tag ok">OK（2026-12-05）</span></h2>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=swerve&amp;skin=swirl" target="_blank">ふだんのアプリ（Swirl）<small>?debug=1&amp;fx=swerve&amp;skin=swirl</small></a>
+    </div>
+    <ol>
+      <li>左上の表示の 2 行目が <code>build=feat/spin-tab@…</code> であること。</li>
+      <li>設定を開くと、タブが <code>… Mode, Ball, Spin, Particles …</code> の順。Spin はピンク系の色。スマホ幅ではタブを横に送って見つかる。</li>
+      <li>Spin タブ：<b>Ball</b> の見出しの下に <code>Spin by hand</code>、<code>Motor</code>、<code>Spin drive</code>、<code>Spin damping</code>、<code>Swerve</code>、<code>Strength</code>。<b>Dots</b> の見出しの下に <code>Spin damping</code>。Details を開かなくても見える。</li>
+      <li>Ball タブの <code>Details</code> &gt; <code>Motion</code> は <code>Ball mode</code>、<code>Weight</code>、<code>Damping</code> と Weave の 4 行だけ。Particles の Motion は <code>Weight</code>、<code>Damping</code>。</li>
+      <li>Spin カードの右上のピンで、遊びながら Spin の設定を前に出せる（Motor のオン・オフを手元で）。</li>
+      <li><code>Wall friction</code> と <code>Friction</code> は Interaction のまま（接触の力で、すべりにも効くため）。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 回転の設定が Spin タブだけで見つかり、Ball タブが軽くなった。動きは前と同じ。</p>
+      <p class="measured">確認済み：単体テスト 429/429（プリセットの golden は変化なし）、smoke 216/216（デスクトップとスマホ幅で Spin タブの並び、Ball と Particles に残る行、タブの順。回転の操作は Spin タブで前と同じに動く）。</p>
+    </div>
+  </section>
+
+  <h3>前回の確認（2026-12-04）: <code>Motor</code> と短絡ブレーキ（<code>feat/spin-drive</code>）</h3>
+  <p class="lead"><code>Spin drive</code> のモーターに <code>Motor</code> スイッチを付けました。
+    <b>Motor オフ</b>：スライダーがどこでも、モーターは切り離されて負荷なし（Ball は惰性で回る）。
+    <b>Motor オン</b>：スライダーが電圧。<b>0 は端子の短絡</b>で、手で回した Ball に発電ブレーキがかかります（1 秒で回転の 63 % が減る）。
+    スライダーの真ん中付近（−2〜+2 の 5 目盛り）はまとめて 0 なので、0 に合わせやすくなっています。
+    終わったら「K OK」のように、手ごたえの違いや気になったことを一言で返してください。</p>
+
+  <section>
+    <h2>K. Motor のオン・オフと 0 のブレーキ<span class="tag ok">OK（2026-12-04）</span></h2>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=swerve&amp;skin=swirl" target="_blank">ふだんのアプリ（Swirl）<small>?debug=1&amp;fx=swerve&amp;skin=swirl</small></a>
+      <a class="switch" href="./spin-lab.html?skin=strobe" target="_blank">Spin Lab で Strobe<small>spin-lab.html?skin=strobe</small></a>
+    </div>
+    <ol>
+      <li>左上の表示の 2 行目が <code>build=feat/spin-drive@…</code> であること。</li>
+      <li>ふだんのアプリ：設定の Ball カード、<code>Details</code> &gt; <code>Motion</code> に <code>Motor</code>（オフ）と <code>Spin drive</code>（<code>off · 0</code>）が並んでいること。</li>
+      <li>Motor オフのまま指で Ball を強く回す（この場面は <code>Spin by hand</code> がオン。1 本目で持ち、2 本目の指で回す）。いままでどおり惰性で長く回る。</li>
+      <li>回っている間に Motor をオン（スライダーは 0）。表示が <code>0 brake</code> になり、Ball がすっと止まる。左上に <code>motor=on</code> <code>spin_drive=0.00</code>。</li>
+      <li>Motor オン・0 のまま手で回すと、重い手ごたえで止まる。オフにして回すと軽い。この違いを確かめる。</li>
+      <li>スライダーを R に上げてから Motor をオフ：表示は <code>off · R … rpm</code>、Ball は惰性で回り続ける。オンに戻すとモーターがつかまえて、その速さに寄っていく。</li>
+      <li>スライダーを指で真ん中付近に戻し、0 に合わせやすいか。</li>
+      <li>Spin Lab：バーの <code>Motor</code> ボタンで同じことができる。Strobe の輪で、つかまる・止まるのが見やすい。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> Motor オフはスライダーの位置によらず手ごたえが軽く、惰性で回る。オン・0 では手ごたえが重く、すっと止まる。
+        最小の目盛り（約 0.5 rpm）と 0 で、止まり方に段差がない。</p>
+      <p class="measured">確認済み：単体テスト 428/428、smoke 212/212（デスクトップとスマホ幅：オンで 31.2 rad/s まで回り、オフで 31.2 のまま惰性、オン・0 で 1.5 秒後に 6.9 rad/s = 31.2 × e<sup>−1.5</sup>）。古いプリセットは、<code>Spin drive</code> が 0 ならオフ、0 以外ならオンで読まれ、いままでどおり動きます。</p>
+    </div>
+  </section>
+
+  <h3>前回の確認（2026-12-04）: ビー玉の二次試作とストロボ盤（<code>feat/marble</code>）</h3>
+  <p class="lead">一次試作のご意見（白が多く「貼り付け感」「浮き」「チープ感」）を受けて、ビー玉を描き直しました。
+    白い縁・白い芯をやめ、ガラスに色を付け、ハイライトを小さく柔らかくし、台の上に影と、ガラスが集めた色の光を落としています。
+    速く回ると、模様を回転方向にぼかして色が輪になって溶け合います（シャッター効果。1/60 秒の 2 歩分）。
+    新しく <b>Strobe</b>（ストロボ盤）：黒いレコードに白い目盛りの輪が 6 本。輪ごとに決まった回転数で止まって見えます。
+    終わったら「J: Swirl のぼかしが良い」「Strobe の 3 本目が止まった」のように、一言で返してください。</p>
+
+  <section>
+    <h2>J. ビー玉（二次試作）とストロボ盤<span class="tag ok">「大幅によくなった」（2026-12-04）</span></h2>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=swerve&amp;skin=swirl" target="_blank">Swirl<small>?debug=1&amp;fx=swerve&amp;skin=swirl</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=swerve&amp;skin=catseye" target="_blank">Cat's eye<small>?debug=1&amp;fx=swerve&amp;skin=catseye</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=swerve&amp;skin=onionskin" target="_blank">Onionskin<small>?debug=1&amp;fx=swerve&amp;skin=onionskin</small></a>
+      <a class="switch" href="./?debug=1&amp;fx=swerve&amp;skin=strobe" target="_blank">Strobe<small>?debug=1&amp;fx=swerve&amp;skin=strobe</small></a>
+      <a href="./?debug=1&amp;fx=swerve&amp;skin=swirl&amp;spinblur=off" target="_blank">Swirl、ぼかしなし（比べる用）<small>?debug=1&amp;fx=swerve&amp;skin=swirl&amp;spinblur=off</small></a>
+      <a href="./?debug=1&amp;fx=swerve" target="_blank">いままでの Ball<small>?debug=1&amp;fx=swerve</small></a>
+      <a href="./spin-lab.html?skin=strobe" target="_blank">Spin Lab で Strobe<small>spin-lab.html?skin=strobe</small></a>
+      <a href="./spin-lab.html?skin=swirl" target="_blank">Spin Lab で Swirl<small>spin-lab.html?skin=swirl</small></a>
+      <a href="./?skin=onionskin" target="_blank">ふだんのアプリで Onionskin<small>?skin=onionskin</small></a>
+    </div>
+    <ol>
+      <li>左上の表示の 2 行目が <code>build=feat/marble@…</code>、その下に <code>ball_skin=marble:swirl spin_blur=…</code>（Strobe なら <code>ball_skin=strobe</code>）が出ていること。</li>
+      <li>止まったビー玉を見る：白っぽさ、貼り付け感、浮きが減ったか。影と色の光が Ball を台に置いているか。</li>
+      <li>速く回して、ゆっくり止まるまで見る：色が輪になって溶け合い、遅くなるとくっきりした模様に戻る。<code>ぼかしなし</code> のタブと比べる。</li>
+      <li>Spin Lab で Strobe：パネルの <code>Spin drive</code> を少しずつ上げる。外側の輪から順に止まって見える（5.2、7.9、10.5、15.7、23.6、31.4 rad/s。表示の <code>ball_spin=</code> で確かめる）。少しずれると、輪がゆっくり進んだり戻ったりする。</li>
+      <li>Spin Lab で Swirl：<code>Spin drive</code> を上げ下げして、ぼかしの溶け方を見る。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 止まったビー玉に目立つ白がなく、影でテーブルに乗って見える。速い回転で 2 色以上の輪（Swirl なら内側の琥珀と外側の紫）になる。
+        Strobe は、回転数に合わせて 1 本ずつ輪が止まって見え、ほかの輪は流れて見える。ハイライトと影はどれも回らない。</p>
+      <p class="measured">確認済み：単体テスト 427/427、smoke 208/208、ヘッドレスのスマホ幅で Swirl と Strobe を本物のタッチで約 20 rad/s に回し、表示が <code>ball_skin=marble:swirl spin_blur=0.700</code>、ページのエラーなし、60 fps。Spin Lab の Strobe もエラーなし。
+        絵は選んだときに一度だけ作る（512×512 の模様と光、256×256 の影、256×256 のぼかし 14 段）。毎フレームは 3 枚を重ねて回すだけ。
+        iPad でストロボの輪が止まって見えるか、ぼかしの重さ（作る時間）は実機で見てください。</p>
+    </div>
+  </section>
+
+  <h3>前回の確認（2026-12-04）: 回る Ball を壁に押し付ける（<code>feat/wall-press</code>）</h3>
+  <p class="lead">持った Ball を壁に押し付けると、壁の摩擦（<code>Wall friction</code>）が回転を止めるようにしました。指が壁の向こうへ行くほど強く押したことになり、速く止まります。
+    新しい設定はありません。効き方は <code>Wall friction</code> × Ball の <code>Friction</code> だけで決まります（Spin Lab は 0.5 × 0.5）。
+    比べるときは <code>?wallpress=off</code>（前の動き：押し付けても回転は変わらない）。
+    終わったら「I OK」のように、違ったもの・気になったものだけ一言添えて返してください。</p>
+
+  <section>
+    <h2>I. 回る Ball を壁に押し付ける<span class="tag ok">第一印象 OK（2026-12-04）</span></h2>
+    <div class="links">
+      <a class="switch" href="./spin-lab.html" target="_blank">押し付けあり<small>spin-lab.html</small></a>
+      <a href="./spin-lab.html?wallpress=off" target="_blank">前の動き<small>spin-lab.html?wallpress=off</small></a>
+      <a href="./spin-lab.html?dots=5" target="_blank">粒 5 個で<small>spin-lab.html?dots=5</small></a>
+    </div>
+    <ol>
+      <li>左上の表示の 2 行目が <code>build=feat/wall-press@…</code> であること。</li>
+      <li>Ball を回し（1 本目で押さえ、2 本目を輪の中で回して離す）、1 本目で壁まで運ぶ。</li>
+      <li>指を壁の向こうへ<b>少しだけ</b>押す。次に画面の端まで<b>強く</b>押す。左上の <code>wall_press=</code>（0〜1）と <code>ball_spin=</code> を見る。</li>
+      <li>押し付けたまま、壁に沿って Ball を動かす。</li>
+      <li>下のバーで <code>Spin drive</code> を R に上げ、回り続ける Ball を壁に押し付ける。</li>
+      <li>粒 5 個のタブで、回る Ball を粒に押し付ける（壁際の粒も）。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 壁に触れているだけ（<code>wall_press=0.00</code>）では回転は変わらない。軽く押すとゆっくり、強く押すと速く止まり、逆には回らない。押し付けて壁に沿って動かすと、壁を転がるように回り出す。
+        <code>Spin drive</code> 中は、押すと遅くなり、強く押すと止まる。離すとモーターで戻る。<code>?wallpress=off</code> では押しても回転は変わらない（前の動き）。
+        粒への押し付けは今回変えていません。気になったら一言ください（次の提案にします）。</p>
+      <p class="measured">ヘッドレス実測（Spin Lab の場面、Ball 半径 60、両エンジン同じ）：20 rad/s から止まるまで、押す強さ 0.1 で 1.83 秒、0.25 で 0.95 秒、0.5 で 0.53 秒、1（画面の端）で 0.28 秒。Spin drive R 20 で回る Ball（13.3 rad/s）は、0.1 で 8.8、0.25 で 2.1、0.5 で止まる。</p>
+    </div>
+  </section>
+
+  <h3>前回の確認（2026-12-03、分けた後）: メインの <code>Spin by hand</code> と、別ページ <code>Spin Lab</code></h3>
+  <p class="lead">メインのアプリは、うまくいった回し方だけにしました。設定 → Ball → Details → Motion は、スイッチ <b><code>Spin by hand</code></b>（オンで Spin &amp; Flick + Grip。前回の B と同じ操作）と、スライダー <b><code>Spin drive</code></b>（L 反時計回り ← 0 → R 時計回り。おもちゃのモーター）の 2 つだけです。
+    <code>Spin input</code> と <code>Turn by</code> は消えました。前の <code>Spin grip</code>（Pivot）をオンにして保存したプリセットは、<code>Spin by hand</code> オンで開きます。<br>
+    回し方は全部（Pivot / Spin &amp; Flick / Twist、Grip / Rub、Spin drive）、別ページ <b>Spin Lab</b> に残りました。Ball 1 つと粒 3 つ、壁の摩擦あり、音あり。左上の表示は常に出ます。<br>
+    メインのお試し場面では <code>bench=none</code> で正常です。左上に <code>spin_input=spinFlick</code>、<code>turn_by=grip</code>、いまの Ball の回転 <code>ball_spin=</code>（rad/s、時計回りが正）が出ます。
+    iPad では <code>secure=yes</code> を確かめてください。<br>
+    終わったら「G OK、H OK…」のように、違ったもの・気になったものだけ一言添えて返してください。</p>
+
+  <section>
+    <h2>G. メイン: Spin by hand（前回の B と同じ動き）<span class="tag ok">確認済み（2026-12-04）</span></h2>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=flick" target="_blank">Spin by hand<small>?debug=1&amp;fx=flick</small></a>
+      <a href="./?debug=1" target="_blank">ふだんのアプリ<small>?debug=1</small></a>
+    </div>
+    <ol>
+      <li>設定 → Ball → Details → Motion に、<code>Spin by hand</code>（スイッチ）と <code>Spin drive</code> だけがあること。お試し場面では <code>Spin by hand</code> がオン。</li>
+      <li>前回の B と同じ操作：1 本目で押さえ、2 本目を輪の中で回し、離して、1 本目で弾く。</li>
+      <li>ふだんのアプリで、<code>Spin grip</code> をオンにしていたプリセットがあれば開く（<code>Spin by hand</code> オンで開くはず）。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 前回の B と同じ手応え（作りを分けただけで、動きは変えていません）。スイッチがオフなら 2 本目の指は何もせず、輪も出ない。</p>
+      <p class="measured">ヘッドレス・ブラウザで確認済み（本物のタッチ操作、スマホ幅）：指を 6 rad/s で回すと <code>ball_spin=6.0</code>、離しても 6.0。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>E. 小さい Ball と輪（grip ring）、回る Ball を運ぶ<span class="tag ok">確認済み（2026-12-04）</span></h2>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=flick" target="_blank">Spin by hand<small>?debug=1&amp;fx=flick</small></a>
+    </div>
+    <ol>
+      <li>設定 → Ball の <code>Size</code> を小さくする（指より小さいくらい）。</li>
+      <li>1 本目で押さえ、2 本目を Ball の外・輪の中に置いて回す。次に、輪の外に置いて回してみる。</li>
+      <li>Ball を回したまま 2 本目を離し、1 本目で Ball を運んで粒の群れに押し込む。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 輪の半径はどの Ball でも指 2 本分ほど（画面上 90 px）以上。輪の中なら小さい Ball も回せ、輪の外に置いた指は何もしない。
+        運んでいる間も回転は残り、群れを掘るように粒を回す。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>F. Spin drive（モーター）: PC でも iPad でも、メインで<span class="tag ok">確認済み（2026-12-04）</span></h2>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=flick" target="_blank">お試し場面<small>?debug=1&amp;fx=flick</small></a>
+      <a href="./?debug=1" target="_blank">ふだんのアプリ<small>?debug=1</small></a>
+    </div>
+    <ol>
+      <li>設定 → Ball → Details → Motion の <code>Spin drive</code> を、0 から R へ<b>ほんの少し</b>動かす（表示は 1 分間の回転数 rpm）。次に大きく動かす。L も試す。</li>
+      <li>回っている Ball を粒の群れに押し込む / 群れから出す。</li>
+      <li>0 に戻す。好きなプリセットで回したまま保存し、選び直すと回り出すか。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 端の方ではとてもゆっくり（R 0.5 rpm で約 2 分に 1 回転）。約 1 秒で狙いの速さの 6 割まで上がる。群れに押し込むと<b>目に見えて遅くなり</b>、出すと戻る（無理に一定速度を保たない）。
+        0 では止めずに、自由に回るまま。プリセットに保存され、開くと回り出す。</p>
+      <p class="measured">ヘッドレス実測：R 8 rad/s、Ball を止めて粒 30 個を Gravity 20 で押し付けると 8.0 → 約 7.5、重力を切ると 8.0 に戻る。ブラウザ（PC・スマホ幅）で R 最大にすると 1.5 秒で 31 rad/s（モーターの曲線どおり）。</p>
+    </div>
+  </section>
+
+
+  <section>
+    <h2>H. Spin Lab: 回し方を調べる別ページ<span class="tag ok">確認済み（2026-12-04）</span></h2>
+    <div class="links">
+      <a class="switch" href="./spin-lab.html" target="_blank">Spin Lab<small>spin-lab.html</small></a>
+      <a class="switch" href="./spin-lab.html?input=twist" target="_blank">Twist で開く<small>spin-lab.html?input=twist</small></a>
+      <a class="switch" href="./spin-lab.html?input=pivot" target="_blank">Pivot で開く<small>spin-lab.html?input=pivot</small></a>
+    </div>
+    <ol>
+      <li>左上の表示の 1 行目が <code>spin lab</code>、2 行目が <code>build=feat/spin-input@…</code> であること。</li>
+      <li>下のバーで <code>Spin input</code>、<code>Turn by</code>、<code>Dots</code>、<code>Spin drive</code> を変え、<code>Swerve</code>・<code>Wall friction</code>・<code>Sound</code> を切り替える。</li>
+      <li>回した Ball を壁や粒に当てる。<code>Wall friction</code> のオン・オフで、壁で回転が変わるか比べる。</li>
+      <li><code>Reset</code> で最初の場面に戻る。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 場面の下端はバーの上にあり、Ball がバーの下に隠れない。粒や壁に当たると音が鳴る。<code>Turn by</code> は Spin &amp; Flick と Twist のときだけ使える（他では薄くなる）。
+        Twist と Rub は前回（C・D）と同じ動き（Rub の作り直しはこの後、ここで行います）。</p>
+      <p class="measured">ヘッドレス・ブラウザで確認済み（本物のタッチ、スマホ幅）：4 つの組み合わせ（Spin &amp; Flick / Twist × Grip / Rub）で回り、回転が残り、投げられる。ページのエラーなし。</p>
+    </div>
+  </section>
+
+  <h3>前回の確認（2026-12-03、第一印象）: 玉に回転をかける方法（分ける前）</h3>
+  <p class="lead">分ける前、メインに <code>Spin input</code>・<code>Turn by</code> があったときの記録です。C と D の場面は Spin Lab へ移しました。</p>
+
+  <section>
+    <h2>B. Spin &amp; Flick（Grip）: 回す → 回転を保つ → 弾く<span class="tag ok">操作性が最もよい（第一印象）</span></h2>
+    <div class="links">
+      <a class="switch" href="./?debug=1&amp;fx=flick" target="_blank">Spin &amp; Flick<small>?debug=1&amp;fx=flick</small></a>
+    </div>
+    <ol>
+      <li>1 本目の指で Ball を押さえる（どこを押しても中心で掴む）。Ball のまわりに<b>薄い輪</b>（目盛り付き）が出る。</li>
+      <li>2 本目の指を輪の中に置き、Ball のまわりをぐるっと回す。止める、逆に回す、も試す。</li>
+      <li>2 本目を離す。回り続けるのを見てから、1 本目で狙った方向へ弾く。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 2 本目を回している間、Ball の針と輪の目盛りが指に<b>吸い付いて</b>回る（指を止めると Ball も止まる）。輪が少し明るくなる。
+        離すと、その直前の速さで回り続ける。弾くと、回りながら飛び、時計回りなら右へ曲がる。</p>
+      <p class="measured">ヘッドレス・ブラウザで確認済み：指を 6 rad/s で回すと <code>ball_spin=6.0</code>、離しても 6.0 のまま。タッチが 1 ステップおきにしか来なくても 4〜8 の間に収まる。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>C. Twist（Grip）: 2 本同時にひねる<span class="tag ok">捻り投げ OK、実用性は低い</span></h2>
+    <div class="links">
+      <a class="switch" href="./spin-lab.html?input=twist" target="_blank">Spin Lab: Twist<small>spin-lab.html?input=twist</small></a>
+    </div>
+    <ol>
+      <li>1 本目で Ball を押さえ、2 本目を輪の中（1 本目の反対側あたり）に置く。</li>
+      <li>2 本の指を、ボトルの蓋のように<b>ひねりながら動かす</b>。</li>
+      <li>片方を離して残りの指で運ぶ。次は、もう一方の指を先に離す。最後に残った指で弾く。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 2 本の真ん中に Ball が付いてきて、ひねった分だけ回る。指を置いたとき・離したときに Ball が<b>飛ばない</b>。どちらの指を先に離しても、残った指で運べて、回転は残る。</p>
+      <p class="measured">ヘッドレスで確認済み：指を置いた瞬間・離した瞬間の Ball の位置のずれは 0.5〜1 px 以内。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>D. Rub（擦る）: B と C を擦る方で<span class="tag todo">回転がほとんど掛からない、作り直し</span></h2>
+    <div class="links">
+      <a class="switch" href="./spin-lab.html?input=flick&amp;turn=rub" target="_blank">Spin Lab: Spin &amp; Flick + Rub<small>spin-lab.html?input=flick&amp;turn=rub</small></a>
+      <a class="switch" href="./spin-lab.html?input=twist&amp;turn=rub" target="_blank">Spin Lab: Twist + Rub<small>spin-lab.html?input=twist&amp;turn=rub</small></a>
+    </div>
+    <ol>
+      <li>B・C と同じ操作を、左上が <code>turn_by=rub</code> の場面で（2026-12-03 から Spin Lab だけ）。</li>
+      <li>2 本目で何度か<b>こすって</b>回転を溜める（こする → 離す → またこする）。</li>
+      <li>回っている Ball に 2 本目を<b>そっと置いたまま止める</b>。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 指に少し遅れて回転が上がる（滑りがある）。こするたびに速くなるが、こする指の速さは超えない。止めた指を置くと、独楽を指先で止めるようにブレーキがかかる。
+        Grip と Rub のどちらが気持ちいいか、場面ごとに教えてください。</p>
+      <p class="measured">ヘッドレス実測：6 rad/s で回すと、Rub は 0.13 秒で 3.7、0.25 秒で 5.1、0.5 秒で 5.9。Grip は 0.13 秒で 6.3（一瞬だけ追い越す）、0.25 秒で 6.0。</p>
+    </div>
+  </section>
+
+  <h3>前回の確認（2026-12-03、確認済み）: Mode カードの <code>Gravity core</code> と <code>Core radius</code>（プリセットに保存）</h3>
+  <p class="lead">core を URL ではなく、プリセットに保存される設定にしました。Mode カードの <code>Gravity strength</code> の下に、トグル <code>Gravity core</code> とスライダー <code>Core radius</code>（10〜400、既定 94）があります。
+    オフが今までの重力（フェード）で、すべてのプリセットは今までとビット単位で同じです。オンにすると左上に <code>gravity_contact=core gravity_core=&lt;px&gt;</code> と出ます。
+    オンのときの動きは、前回の <code>?gc=core&amp;gcore=&lt;px&gt;&amp;gapply=velocity</code> とビット単位で同じです。<code>?gc=core</code> と <code>?gcore=</code> はなくなりました。</p>
+
+  <section>
+    <h2>A. Tama Spinner 2: core を保存したプリセットと Snap<span class="tag ok">確認済み</span></h2>
+    <div class="links">
+      <a class="switch" href="./?debug=1" target="_blank">アプリ<small>?debug=1</small></a>
+    </div>
+    <ol>
+      <li>Settings の読み込み（Import）で <code>docs/user_data/dotping-current-preset-2026-12-02_TamaSpinner2_core200.json</code> を読み込む。
+        元のファイルはそのままで、これは core 200 を書き足した複製です（プリセットと Snap 1〜3 のすべてに）。</li>
+      <li>Mode カードで <code>Gravity core</code> がオン、<code>Core radius</code> が 200 になっていることを見る。</li>
+      <li>前回と同じ遊び方：Ball を 1 秒に 3 回転くらいで回し、Snap 1、2、3 を順に押す。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 前回 <code>?gc=core&amp;gcore=200&amp;gapply=velocity</code> で遊んだときと同じ動き（Snap 1 で表面を引きずられ、2 で引き込まれ、3 で放たれて震える）。
+        どの Snap を押した後も、左上が <code>gravity_core=200</code> のまま。</p>
+      <p class="measured">ヘッドレスで確認済み：このプリセットと 3 つの Snap は、前回の URL と位置がビット単位で同じ。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>B. Gyu-Pang☆: Core radius をスライダーで動かす<span class="tag ok">確認済み</span></h2>
+    <div class="links">
+      <a class="switch" href="./?debug=1" target="_blank">アプリ<small>?debug=1</small></a>
+      <a href="./?gapply=force&amp;debug=1" target="_blank">比較用：力として与える<small>?gapply=force&amp;debug=1</small></a>
+    </div>
+    <ol>
+      <li>工場出荷の <b>Gyu-Pang☆</b> を選び、Mode カードで <code>Gravity core</code> をオンにする。</li>
+      <li>群れが Ball に縮まったら、遊びながら <code>Core radius</code> を 10 から 200 くらいまで動かす。かき回しても試す。</li>
+      <li><code>Gravity core</code> をオフに戻し、いつもの Gyu-Pang☆ に戻ることを見る。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> オフの間はスライダーが灰色で動かせない。94 以下では既定とほぼ同じ激しさで、大きくすると縮まる半径が広がり穏やかになる。かき回しても飛び散らない。
+        スライダーの範囲（10〜400）と目盛り（10〜200 がスライダーの大部分）が使いやすいかも教えてください。</p>
+      <p class="measured">ヘッドレス実測（Gravity 100、Ball を止めて / かき回して、粒同士の当たりのエネルギー毎秒）: 既定 60 万 / 134 万、core 10〜94 は 57 万〜70 万 / 243 万〜294 万、core 200 は 2 万 / 5 万。
+        かき回したときは、core 94 以下は既定の約 2 倍大きな音になるかもしれません。core 30〜70 でも壊れません（理論上の安定限界を超える範囲ですが、速度上限が抑えます）。</p>
+    </div>
+  </section>
+
+  <p class="lead">前回までの core の確認（<code>?gc=core</code> の 2 つの回）は、スイッチがなくなったので外しました。結果は仕様の <code>Proposed Gravity Core</code> にあります。</p>
+
+  <h3>前回の確認（2026-12-01、確認済み）: Gravity reaction のスイッチ、重力は従来どおり</h3>
+  <p class="lead">前回の結果（2026-12-01）を受けて、<b>Gravity reaction</b>（重力の反作用）を Mode カードのスイッチにしました。初期値はオフで、プリセットに保存されます。
+    重力の既定は従来の版（表面の手前で 0 まで弱まる）に戻しました。接触まで全力で働く重力は、重力の見直し（別ブランチ）まで <code>?gc=full</code> で試せます。
+    既定の重力は、2026-11-29 より前と同じ動きであることを確かめてあります（Gravity の 36 プリセットで、Ball を 2 秒動かして 3 秒放したときの位置が、前回のコミットとビット単位で同じ）。</p>
+
+  <section>
+    <h2>Gravity reaction のスイッチ<span class="tag ok">確認済み</span></h2>
+    <div class="links">
+      <a href="./?debug=1" target="_blank">標準<small>?debug=1</small></a>
+    </div>
+    <ol>
+      <li>設定 → Mode の <b>Gravity strength</b> の下に <b>Gravity reaction</b> があり、オフになっていることを見る。</li>
+      <li>工場出荷の <b>19. Pong Kira Music</b> を選び、Gravity reaction をオンにする。左上に <code>gravity_reaction=on</code> と出る。</li>
+      <li>粒を何個かつないで Ball の片側に乗せる、または Ball に触らず置いて、離した Ball の動きをオフのときと比べる。</li>
+      <li>オンのまま好きなプリセットに保存し、別のプリセットを選んでから戻ると、オンのままか。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> オフでは今までどおり。オンでは、離した Ball が乗った粒に押されて流れていかない。保存したプリセットはオンを覚えている。</p>
+      <p><b>知っておいてほしい所:</b> 重力が従来の版なので、F19 で Ball に乗る粒が 1 個のときは、オフでも Ball はもともと流れません（接した粒は Ball を押さない）。違いが見えるのは、粒が重なって外側の粒が押すときと、群れの中に置いた Ball です。</p>
+    </div>
+  </section>
+
+  <h3>前々回の確認（2026-11-29〜12-01）: 2 は OK。5 は Mode カードのスイッチに。1、3、4 は重力の見直し（別ブランチ・別スレッド）へ</h3>
+  <p class="lead">記録として残します。重力の既定を従来の版に戻したので、ボタンは「既定（従来）」と「接触まで全力（<code>?gc=full</code>）」の組に変えました。左上に <code>gravity_contact=full</code> と出るのが後者です。</p>
+
+  <section>
+    <h2>1. 回る Ball に触れた粒が回るか（Rotation test）<span class="tag todo">重力の見直しへ</span></h2>
+    <div class="links">
+      <a href="./?gc=full&amp;debug=1" target="_blank">接触まで全力<small>?gc=full&amp;debug=1</small></a>
+      <a href="./?debug=1" target="_blank">既定（表面の手前で弱まる）<small>?debug=1</small></a>
+    </div>
+    <ol>
+      <li>両方のタブで、ご自分のプリセット <b>Rotation test</b> を選ぶ。</li>
+      <li>前回と同じ手順：Ball を回してから持ち直し、粒を集める。Ball を少しずつ小さくして粒の輪を離し、また少しずつ大きくして輪に触れさせる。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 標準では、Ball に触れた粒は<b>すぐ回り始め</b>、回る Ball に引きずられて周りを回る。旧版では、前回どおり止まったまま。</p>
+      <p class="measured">ヘッドレス実測: 6 rad/s で回る Ball の上に静止した粒 1 つ → 標準は 1 秒以内に 1 rad/s を超えて逆向きに回る。旧版はほぼ 0。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. 壁の摩擦（Wall friction）<span class="tag ok">確認済み</span></h2>
+    <div class="links">
+      <a href="./?dbg=perf&amp;fx=swerve" target="_blank">回転のお試し場面<small>?dbg=perf&amp;fx=swerve</small></a>
+    </div>
+    <ol>
+      <li>設定 → Interaction の <b>Wall friction</b> が 0 のまま、Ball を回さずに壁へ斜めに投げる。次に、端を持って回しながら斜めに投げる。</li>
+      <li>Wall friction を 1 にして同じことをする。回す向きを逆にもしてみる。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 0 では今までどおり、回転は跳ね返り方を変えず、壁は Ball を回さない。1 では、回っていない Ball は壁で<b>回り始め</b>、少し急な角度で遅く離れる。
+        回す向きで跳ね返る角度が<b>急にも浅くにも</b>なる（強い回転なら戻ってくることもある）。粒も壁に斜めに当たると回り出す。</p>
+      <p class="measured">ヘッドレス実測（大きさ 50、Friction 1、Wall Bounce 0.8、45 度で 566 px/s）: Wall friction 0 → 真下から 51 度、512 px/s、回転 0。
+        1 → 回転なしは 40 度、417 px/s、-5.3 rad/s。時計回り 8 は 23 度。Rapier と TS エンジンで同じ。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>3. Gravity のプリセットに副作用がないか<span class="tag todo">重力の見直しへ</span></h2>
+    <div class="links">
+      <a href="./?gc=full&amp;debug=1" target="_blank">接触まで全力<small>?gc=full&amp;debug=1</small></a>
+      <a href="./?debug=1" target="_blank">既定<small>?debug=1</small></a>
+    </div>
+    <ol>
+      <li>両方のタブで工場出荷のプリセットを順に選ぶ：<b>たまンブリン</b>、<b>Tama Spinner</b>、<b>Gyu-Pang☆</b>、<b>Snake Playtime</b>、<b>Star Chenille</b>、ふだんよく使う Gravity のもの。</li>
+      <li>Ball を止めて置いたとき、動かしたとき、離したときの粒の様子と音を比べる。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 粒が Ball の上で<b>震え続けない</b>、音が鳴り続けない。多くのプリセットは旧版より静かに落ち着く（例：Gyu-Pang☆ は毎秒 2,631 回の当たり → 0）。</p>
+      <p><b>気にしてほしい所:</b> たまンブリン（Gravity 18）は、粒の山が内側の粒を Ball の縁へ押し込む（平均 5.4 px、深い所で 18 px。旧版は 1.5 px）。
+        Snake Playtime と Star Chenille（粒がつながる Combi）は、つながった粒が Ball に当たって鳴る（毎秒 36〜230 回、約 100 回。旧版は 17 回、1 回）。
+        Gravity 100 では、遠くから落ちてきた粒が着いた瞬間だけ深く沈み、そのあと 4 px で落ち着く。これらが気になるかどうか教えてください。</p>
+      <p class="measured">ヘッドレス実測（Ball を止めて 6 秒後から 4 秒）: Pink Sand Scratch 毎秒 494 → 4 回、Cyber Fish 10,257 → 278 回、Gyu-Pang☆ 2,463 → 0 回。1 ステップの時間は変わらない。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>4. Ball と粒が一体で回り続けるか（Tama spinner test）<span class="tag todo">重力の見直しへ</span></h2>
+    <div class="links">
+      <a href="./?gc=full&amp;debug=1" target="_blank">接触まで全力<small>?gc=full&amp;debug=1</small></a>
+      <a href="./?debug=1" target="_blank">既定<small>?debug=1</small></a>
+    </div>
+    <ol>
+      <li>両方のタブで、ご自分のプリセット <b>Tama spinner test2</b> を選び、Ball を回す（端を持って回して放す）。</li>
+      <li>Friction を 0.0056 のまま、0.3、1 と変えて見る。Ball の大きさも少し変えてみる。左上に <code>physics_pieces=</code> が出ている間は、1 ステップを細かく分けて計算しています。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> Friction が小さい・中くらいのとき、粒は Ball から<b>離れず</b>、ゆっくり Ball のまわりを転がりながら、<b>それぞれ自転する</b>（前回の飛び出しは 60 Hz の計算の粗さが原因で、直しました）。
+        既定（従来の版）では粒は押しつけられないので、動かずに安定して見える。</p>
+      <p><b>実物どおりの所:</b> Friction 1 では粒が Ball と一緒に回るようになり、Ball を速く回しすぎると（このプリセットでは 1 秒に約 1.4 回転以上）、ターンテーブルの上のコインのように<b>投げ飛ばされる</b>。Gravity を上げると、より速くまで留まる。</p>
+      <p><b>気にしてほしい所:</b> Friction 0.0056 で Ball を非常に速く（1 秒に約 3 回転）回すと、まだ飛び出す。細かい計算でも結果がそろわず、物理どおりかどうか未確定です。</p>
+      <p class="measured">ヘッドレス実測（Ball 10 rad/s、6 通りの開始、40 秒）: Friction 0.0056 と 0.3 は 6 回とも離れない（240 Hz 基準でも同じ）。直す前は飛び出した。2,000 粒の群れでは分割せず、負荷は今までどおり。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>5. 重力の反作用（試し）: 離した Ball が粒に押されて動き出さないか<span class="tag ok">設定にした</span></h2>
+    <div class="links">
+      <a href="./?gc=full&amp;debug=1" target="_blank">接触まで全力（当時の標準）<small>?gc=full&amp;debug=1</small></a>
+    </div>
+    <p class="lead">反作用ありでは、Ball が粒を引くのと同じ強さで、粒も Ball を引き返します（作用・反作用）。Ball をホールドしている間は変わりません。離した Ball にだけ効きます。
+      当時は <code>?gr=on</code> のスイッチでした。今は Mode カードの <b>Gravity reaction</b> です。結果：宇宙波は Ball が隅に張り付いて NG。Red Typhoon は落ち着く代わりに派手さが消えた。反作用なしのほうが動きがあって面白い（ユーザー、2026-11-30）。下の数値は、当時の標準（接触まで全力）で測ったもの。</p>
+    <ol>
+      <li>両方のタブで工場出荷の <b>19. Pong Kira Music</b> を選ぶ。Ball をホールドしたまま粒を Ball の上に乗せて止め、離す。</li>
+      <li>次に、Ball に触らず数秒眺める：<b>5. Many-Colored Fish</b>、<b>2. Blue Sand 2K</b>、<b>9. Pink Black Hole</b>、<b>34. Snake Playtime</b>、<b>16. 宇宙波</b>。</li>
+      <li>ふだん使う Gravity のプリセットでも、Ball を投げて離したときの動きを比べる。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 反作用ありでは、19 で離した Ball が<b>止まったまま</b>（標準では粒に押されて組ごと流れていく）。</p>
+      <p><b>気にしてほしい所:</b> 標準では、多くのプリセットで<b>触っていない Ball がひとりでにさまよいます</b>。これも同じ原因（引き返されない粒が Ball を押す）です。反作用ありでは止まるので、プリセットの味わいが変わります。
+        逆に、粒の合計が Ball よりずっと重いプリセットでは Ball が粒に引かれて動きます。Snake Playtime はよく動き、Ball が粒に当たる音が増えます。
+        宇宙波は Ball（重さ 0.1）が 1 粒（100）の 1/1000 しかないので、反作用で Ball が<b>激しく飛び回ります</b>（速さは粒と同じ上限 2,400 px/s で止めています）。物理としてはその重さの設定どおりの動きです。</p>
+      <p class="measured">ヘッドレス実測（Ball を置いて 5 秒後から 10 秒、Ball が動いた道のり）: 19 は 314 → 0 px、Many-Colored Fish 2,831 → 144、Blue Sand 2K 234 → 4、Pink Black Hole 248 → 8、Snake Playtime 201 → 1,717、宇宙波 281 → 約 14,000。Red Typhoon は当たりが毎秒 61,000 → 127,000 回、1 ステップ 7.0 → 10.5 ms。</p>
+    </div>
+  </section>
+
+  <h3>前回の確認（2026-11-29、遊んでいただき好評。改善 2 点は上の 1 と 2）: 玉の回転（Spin grip / Swerve / Spin damping）</h3>
+  <p class="lead">Ball に新しい設定を足しました（設定 → Ball → Details → Motion）。<b>Spin damping</b>（回転の持ち）、<b>Spin grip</b>（押した点で持つ）、
+    <b>Swerve</b>（回転で曲がる）と、その <b>Strength</b>。Particles の Motion にも <b>Spin damping</b>。どれも初期値は今までの動きです。<br>
+    下のボタンはお試しの場面を開きます（作業状態は読み込みも保存もしません）。左上は <code>url=?dbg=perf&amp;fx=swerve</code>、<b><code>bench=none</code> で正常</b>です。
+    iPad では <code>secure=yes</code> を確かめてください。<br>
+    終わったら「1 OK、2 OK…」のように、違ったもの・気になったものだけ一言添えて返してください。</p>
+  <div class="links">
+    <a href="./?dbg=perf&amp;fx=swerve" target="_blank">回転のお試し場面<small>?dbg=perf&amp;fx=swerve</small></a>
+  </div>
+
+  <section>
+    <h2>1. 端を持って押す<span class="tag ok">遊んで好評</span></h2>
+    <ol>
+      <li>大きな Ball の<b>左端</b>を押さえ、そのまま上へ押し出して離す。</li>
+      <li>次に<b>右端</b>で同じことをする。最後に<b>中心</b>を持って同じことをする。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 左端なら Ball の針が<b>時計回り</b>に回り、少し左前へ出たあと<b>右へ</b>曲がる。右端ならその逆。中心を持つと回らず、今までどおり。
+        持った点は指の下に残り、Ball はそのまわりを振れる（指の下へ中心が飛んでこない）。</p>
+      <p class="measured">ヘッドレス実測（この場面）: 左端を 300 px/s で 0.2 秒押す → 3.0 rad/s、左へ 35 度で出て、0.5 秒で 12 度右へ曲がる。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. 指で円を描いて振り回す<span class="tag ok">遊んで好評</span></h2>
+    <ol>
+      <li>Ball の縁の近くを押さえ、<b>Ball と同じくらいの大きさの円</b>を指でぐるぐる描く。何周かしたら、描きながら離す。</li>
+      <li>次に、縁の近くで<b>小さな円</b>を描いてみる。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 大きな円では Ball が指のまわりを振り回され、円と同じ向きに回る。離すと回りながら飛び、回る向きに曲がっていく。
+        小さな円では左右に<b>揺れるだけ</b>（ピンで留めた円板の物理どおり。詳しくは下の技術メモ）。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>3. Swerve と Strength<span class="tag ok">遊んで好評</span></h2>
+    <ol>
+      <li>設定 → Ball → Details → Motion で <b>Swerve</b> を切り、1 と同じく左端で押し出す。</li>
+      <li>Swerve を入れ直し、<b>Strength</b> を 0、50、100 にして同じことをする。</li>
+      <li><b>Spin damping</b>（Ball）を大きくしたり 0 にしたりして、曲がり方の続き方を見る。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> Swerve を切ると回っていてもまっすぐ飛ぶ。Strength が大きいほど強く曲がる（0.5 秒で 0 は約 3 度、50 は 12 度、100 は 46 度）。
+        Spin damping 0 では回転が残り、曲がり続けて円を描く。大きいと回転がすぐ消え、まっすぐに戻る。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>4. 回る Ball を粒に当てる、ふだんのプリセット<span class="tag ok">遊んで好評</span></h2>
+    <ol>
+      <li>Ball を回してから、粒の多い所へ飛ばす。粒の針と散り方を見る。</li>
+      <li>いつもの <code>https://&lt;LAN IP&gt;:5173/</code> を開き、ふだんのプリセットを少し触る。</li>
+    </ol>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 回る Ball に当たった粒は、歯車のように<b>逆向き</b>に回り、横へ弾かれる。粒の回転は Particles の Spin damping（この場面は 1）でおさまる。
+        ふだんのプリセットは今までと<b>何も変わらない</b>（新しい設定はすべてオフ・0）。</p>
+      <p class="measured">ヘッドレス実測: 10 rad/s で回る Ball を当てると粒の回転の合計 -83 rad/s（回転なしでは +27）。</p>
+    </div>
+  </section>
+
+  <p class="lead">記録: 仕組みは <code>docs/tech/spin-and-curve-in-2d.ja.md</code>、仕様は <code>docs/web-implementation-spec.md</code> の
+    <code>Proposed Spinning the Ball and Swerve (2026-11-29)</code>。</p>
+
+  <h3>前々回の確認（済み、2026-11-29）: Rapier の長さの単位</h3>
+  <p class="lead">Rapier の長さの単位の<b>標準を 1 から 10 に変えました</b>（あなたの確認で 10 / 100 が良かったため。100 でなく 10 にした理由は下の 3）。
+    どの組も左が新しい標準、右が <code>lu=1</code>（今までの動き）です。<br>
+    結果: 「問題無し」（2026-11-29）。</p>
+
+  <section>
+    <h2>1. ベンチ E の群れ（新しい標準 10 と、旧 1）<span class="tag ok">確認済み</span></h2>
+    <ol>
+      <li>左のボタンを押す。左上が <code>bench=E</code> で、<code>rapier_length_unit=</code> の行が<b>無い</b>ことを確かめる（標準のときは出ない）。</li>
+      <li>一度画面に触れる（音が出るようになる）。Ball は動かさずに 10 秒待ち、群れの音と詰まり方を見る。</li>
+      <li>右のボタンでも同じことをする。左上に <code>rapier_length_unit=1</code> が出る。</li>
+    </ol>
+    <div class="links">
+      <a href="./?dbg=perf&amp;bench=E" target="_blank">標準 (10)<small>?dbg=perf&amp;bench=E</small></a>
+      <a class="switch" href="./?dbg=perf&amp;bench=E&amp;lu=1" target="_blank">lu=1（旧）<small>?dbg=perf&amp;bench=E&amp;lu=1</small></a>
+    </div>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 標準は、前回の <code>lu=10</code> と同じ（粒が分かれた大きめの群れ、<code>dots=2000</code>、音が少ない）。<code>lu=1</code> は前回の標準と同じ（詰まった群れ、音が多い、PC では <code>physical_entry=at-limit</code>）。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. Physical collision のプリセット<span class="tag ok">確認済み</span></h2>
+    <p>工場プリセットの多くは Physical collision です。いつもどおり <code>https://&lt;LAN IP&gt;:5173/</code> を開き、前面のプリセット欄で一通り切り替えて、触って、聞いてください。
+      おかしいと感じたプリセットがあれば、名前を教えてください（<code>?dbg=perf&amp;bench=F02&amp;lu=1</code> のように番号で旧の動きを開けます）。代表の組:</p>
+    <div class="links">
+      <a href="./?dbg=perf&amp;bench=F02" target="_blank">F02 Blue Sand 2K<small>?dbg=perf&amp;bench=F02</small></a>
+      <a class="switch" href="./?dbg=perf&amp;bench=F02&amp;lu=1" target="_blank">F02 + lu=1<small>?dbg=perf&amp;bench=F02&amp;lu=1</small></a>
+    </div>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> Gravity で集まる群れが前より<b>粒らしく分かれ</b>、詰まったときの音が<b>減る</b>。触ったときの手応えが悪くなっていない。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>3. 力のない場面の止まり方（1 分ほど放置）<span class="tag ok">確認済み</span></h2>
+    <p>単位を大きくすると、ほぼ止まった粒が早く「眠る」（Rapier が計算を止める）ようになります。10 では毎秒約 4 px 以下の粒だけ、100 では毎秒約 40 px 以下で眠るため、
+      100 では粒がまだ動いているうちに約 4 秒で止まります（10 を選んだ理由）。眠った粒は、何かが触れると起きます。</p>
+    <ol>
+      <li>左のボタンを押す（標準の場面。作業状態は読み込みません）。<b>この 2 つだけは左上が <code>bench=none</code> で正常です</b>（ベンチではないため）。<code>url=</code> がボタンの小さい文字と同じなら正しいタブです。触らずに 1 分見る。</li>
+      <li>右のボタンでも同じことをする。</li>
+      <li>最後にどちらかで Ball を止まった粒に当て、粒がふつうに動き出すかを見る。</li>
+    </ol>
+    <div class="links">
+      <a href="./?dbg=perf" target="_blank">標準の場面 (10)<small>?dbg=perf</small></a>
+      <a class="switch" href="./?dbg=perf&amp;lu=1" target="_blank">標準の場面 + lu=1<small>?dbg=perf&amp;lu=1</small></a>
+    </div>
+    <div class="links">
+      <a href="./?dbg=perf&amp;bench=F07" target="_blank">F07 Avalanche Breakdown<small>?dbg=perf&amp;bench=F07</small></a>
+      <a class="switch" href="./?dbg=perf&amp;bench=F07&amp;lu=1" target="_blank">F07 + lu=1<small>?dbg=perf&amp;bench=F07&amp;lu=1</small></a>
+    </div>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 粒がだんだん遅くなって止まる様子が、左右で<b>見分けにくい</b>（止まる直前で急に固まって見えない）。Ball を当てると、止まっていた粒がふつうに動く。</p>
+      <p class="measured">ヘッドレス実測（標準の場面、500 粒）: 30 秒後に眠っている粒は 10 で 471、1 で 25。どちらも、その時点の平均の速さは 1 px/s 前後かそれ以下。</p>
+    </div>
+  </section>
+
+  <p class="lead">記録: 調べた結果と仕組みは <code>docs/tech/rapier-length-unit-in-a-pixel-world.ja.md</code>。前回の比較の残り:
+    <a href="./?dbg=perf&amp;bench=E&amp;lu=100" target="_blank">ベンチ E + lu=100</a>。</p>
+
+  <h3>その前の確認（済み、2026-11-28）</h3>
+  <p class="lead">ベンチ G・I・H。どれも画面の下に Snap の <b>1</b> と <b>2</b> のボタンが出ます。
+    1 は群れを集める設定、2 はそのまま <b>Physical collision</b>（Rapier の衝突型）に切り替える設定です。
+    2 を押すと左上が <code>bench=G (modified)</code> のようになりますが、それで正常です。</p>
+
+  <section>
+    <h2>1. <code>?physfps=</code> 衝突型の目標フレームレート<span class="tag ok">PC で確認済み</span></h2>
+    <ol>
+      <li>左のボタンを押す。左上が <code>bench=G</code> になっているのを確かめる。</li>
+      <li>10 秒待つ（粒が Ball に集まる）。</li>
+      <li>画面下の <b>2</b> を押し、5 秒待って左上の <code>fps</code> と <code>dots</code> を見る。</li>
+      <li>右のボタンでも同じことをする。</li>
+    </ol>
+    <div class="links">
+      <a href="./?dbg=perf&amp;bench=G" target="_blank">標準 (60)<small>?dbg=perf&amp;bench=G</small></a>
+      <a class="switch" href="./?dbg=perf&amp;bench=G&amp;physfps=15" target="_blank">physfps=15<small>?dbg=perf&amp;bench=G&amp;physfps=15</small></a>
+    </div>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 標準は滑らかで、<code>dots</code>（動いている粒）が少ない。<code>physfps=15</code> は <code>dots</code> が<b>標準よりはっきり多く</b>、動きがコマ送りでスローになる（<code>fps</code> が標準より大きく下がる）。</p>
+      <p class="measured">PC 実測: 標準 58〜59 fps・dots 約 900 ／ physfps=15 は 20〜22 fps・dots 約 1800。iPad では数が違ってかまいません。差の向きが同じなら OK です。</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. <code>?entry=held</code> 衝突型へ入るときの初版<span class="tag ok">PC で確認済み</span></h2>
+    <ol>
+      <li>左のボタンを押す。左上が <code>bench=I</code> になっているのを確かめる。</li>
+      <li>10 秒待つ（5000 粒が Ball に集まる）。</li>
+      <li>画面下の <b>2</b> を押し、10 秒ほど左上の <code>dots</code> を見続ける。</li>
+      <li>右のボタンでも同じことをする。</li>
+    </ol>
+    <div class="links">
+      <a href="./?dbg=perf&amp;bench=I" target="_blank">標準 (rest)<small>?dbg=perf&amp;bench=I</small></a>
+      <a class="switch" href="./?dbg=perf&amp;bench=I&amp;entry=held" target="_blank">entry=held<small>?dbg=perf&amp;bench=I&amp;entry=held</small></a>
+    </div>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 標準は <code>dots</code> が<b>増え続ける</b>（隠れていた粒が少しずつ流れ出てくる）。<code>held</code> は 2 を押した直後にまとめて出て、その後 <code>dots</code> が<b>止まったまま</b>。</p>
+      <p class="measured">PC 実測: 標準 1092 → 1842 と増える ／ held 2148 のまま。どちらも 58〜60 fps。</p>
+    </div>
+    <p class="lead">参考（見なくてよい）: 小さな粒を強く集めたベンチ G で <code>held</code> にすると、1 ステップに約 4 秒かかってページがほぼ止まります。今の <code>rest</code> が作られた理由です。iPad では開かないでください。</p>
+    <div class="links">
+      <a class="switch" href="./?dbg=perf&amp;bench=G&amp;entry=held" target="_blank">ベンチ G + entry=held（PC のみ・重い）<small>?dbg=perf&amp;bench=G&amp;entry=held</small></a>
+    </div>
+  </section>
+
+  <section>
+    <h2>3. <code>?bc=sink</code> / <code>?bc=surface</code> Ball と粒の当たり方の旧版<span class="tag ok">実機で確認済み</span></h2>
+    <p>粒の並びは、あなたのプリセット Spiral metalphone と同じ物理の値です（重くて動きにくい粒 30 個の渦巻きを、軽い Ball で弾く）。</p>
+    <ol>
+      <li>左のボタンを押す。左上が <code>bench=H</code> で、粒が渦巻きに並んでいるのを確かめる。</li>
+      <li>一度画面に触れる（音が出るようになる）。</li>
+      <li>Ball を指で持ち、渦巻きの粒の列に<b>押し付けたまま</b>なぞる。数回繰り返す。</li>
+      <li>真ん中と右のボタンでも同じことをする。</li>
+      <li>最後に、どれか 1 つのタブで画面下の <b>2</b> を押し、同じようになぞる。</li>
+    </ol>
+    <div class="links">
+      <a href="./?dbg=perf&amp;bench=H" target="_blank">標準 (impact)<small>?dbg=perf&amp;bench=H</small></a>
+      <a class="switch" href="./?dbg=perf&amp;bench=H&amp;bc=sink" target="_blank">bc=sink<small>?dbg=perf&amp;bench=H&amp;bc=sink</small></a>
+      <a class="switch" href="./?dbg=perf&amp;bench=H&amp;bc=surface" target="_blank">bc=surface<small>?dbg=perf&amp;bench=H&amp;bc=surface</small></a>
+    </div>
+    <div class="expect">
+      <p><b>こうなれば OK:</b> 標準は Ball が粒の表面をなめらかに滑り、触れた粒が 1 回ずつ鳴る。<code>sink</code> は Ball が粒にめり込んではね、<b>強く押すほど音が大きくなる</b>。触れていない粒まで鳴ることがある。<code>surface</code> は表面で止まるが、Ball が指から遅れて粒に引っかかる。</p>
+      <p><b>5 の 2（Physical collision）:</b> 3 つのタブのどれで押しても<b>同じ動き</b>になる（<code>bc=</code> が効くのは Independent overlap を TS エンジンで動かしているときだけ）。</p>
+      <p class="measured">ヘッドレス実測（同じ物理の値、20 px 押し付けて滑らせる、12 回の平均）: Ball の跳び 標準 7.8 px ／ sink 22.6 px、いちばん強い音 275 ／ 1141、鳴った回数 17.7 ／ 22.8。</p>
+    </div>
+  </section>
+
+  <h3>そのほかのスイッチ（確認済み・参考）</h3>
+
+  <section>
+    <h2><code>?ov=rapier</code> 重なり型の粒を Rapier で動かす<span class="tag ok">PC で確認済み</span></h2>
+    <p>場面: ベンチ B（重なり型 1000 粒が重力 3 で Ball に集まる）。開いて 10 秒ほど待ち、群れが集まってから比べます。</p>
+    <div class="links">
+      <a href="./?dbg=perf&amp;bench=B" target="_blank">標準 (TS エンジン)<small>?dbg=perf&amp;bench=B</small></a>
+      <a class="switch" href="./?dbg=perf&amp;bench=B&amp;ov=rapier" target="_blank">ov=rapier<small>?dbg=perf&amp;bench=B&amp;ov=rapier</small></a>
+    </div>
+    <p>見どころ: 集まる途中の滑らかさ。Ball を群れに押し込んだときの手応え。左上の <code>fps</code>、<code>frames_over_33ms</code>（カクついたコマの数）、<code>sim_speed</code>（1 より小さいとスロー）。</p>
+    <p class="measured">PC 実測 (2026-11-28): 標準 60 fps・1 ステップ 0.24 ms ／ rapier 53 fps・22 ms、カクつき 14 コマ、sim_speed 0.89。</p>
+  </section>
+
+  <section>
+    <h2><code>?step=legacy</code> 遅れを最大 3 ステップで取り戻す旧方式<span class="tag ok">PC で確認済み</span></h2>
+    <p>場面: 重い場面が要るので、ベンチ B を Rapier で動かします（<code>ov=rapier</code> を両方に付けています）。開いて 6 秒ほど待って比べます。</p>
+    <div class="links">
+      <a href="./?dbg=perf&amp;bench=B&amp;ov=rapier" target="_blank">標準 (adaptive)<small>?dbg=perf&amp;bench=B&amp;ov=rapier</small></a>
+      <a class="switch" href="./?dbg=perf&amp;bench=B&amp;ov=rapier&amp;step=legacy" target="_blank">step=legacy<small>?dbg=perf&amp;bench=B&amp;ov=rapier&amp;step=legacy</small></a>
+    </div>
+    <p>見どころ: <code>legacy</code> はカクつく。<code>adaptive</code> は滑らかだが少しスロー（sim_speed が 1 より小さい）。どちらが気にならないか。</p>
+    <p class="measured">PC 実測 (6〜12 秒後): adaptive 48〜57 fps・sim_speed 0.93〜0.97 ／ legacy 11〜25 fps・sim_speed 1.00。</p>
+  </section>
+
+  <section>
+    <h2><code>?bc=surface</code> 群れの中での遅れ<span class="tag">記録値</span></h2>
+    <p>場面: ベンチ B。群れが集まったら、Ball を群れの中で素早く引き回します。</p>
+    <div class="links">
+      <a href="./?dbg=perf&amp;bench=B" target="_blank">標準 (impact)<small>?dbg=perf&amp;bench=B</small></a>
+      <a class="switch" href="./?dbg=perf&amp;bench=B&amp;bc=surface" target="_blank">bc=surface<small>?dbg=perf&amp;bench=B&amp;bc=surface</small></a>
+      <a class="switch" href="./?dbg=perf&amp;bench=B&amp;bc=sink" target="_blank">bc=sink<small>?dbg=perf&amp;bench=B&amp;bc=sink</small></a>
+    </div>
+    <p>見どころ: <code>surface</code> は Ball が指から遅れる（記録: 95% 値で 14.5 px、標準は 0）。</p>
+  </section>
+
+  <section>
+    <h2><code>?rays=quad</code> 粒の Rays を正方形で描く<span class="tag ipad">iPad で見る</span></h2>
+    <p>場面: ベンチ C（大きな粒 1000 個）に Rays を付けたもの。</p>
+    <div class="links">
+      <a href="./?dbg=perf&amp;bench=C&amp;fx=rays" target="_blank">標準 (mesh)<small>?dbg=perf&amp;bench=C&amp;fx=rays</small></a>
+      <a class="switch" href="./?dbg=perf&amp;bench=C&amp;fx=rays&amp;rays=quad" target="_blank">rays=quad<small>?dbg=perf&amp;bench=C&amp;fx=rays&amp;rays=quad</small></a>
+    </div>
+    <p>見どころ: 見た目は同じはず。違うのは左上の <code>fill_mpx</code>（塗った画素、百万単位）で、iPad では fps に出ることがある。</p>
+    <p class="measured">PC 実測: 両方 60 fps。fill_mpx 21.5（mesh）／ 73.1（quad）。</p>
+  </section>
+
+  <section>
+    <h2><code>?aa=on</code> 4 倍マルチサンプリング<span class="tag ipad">iPad で見る</span></h2>
+    <div class="links">
+      <a href="./?dbg=perf&amp;bench=C&amp;fx=rays" target="_blank">標準 (切)<small>?dbg=perf&amp;bench=C&amp;fx=rays</small></a>
+      <a class="switch" href="./?dbg=perf&amp;bench=C&amp;fx=rays&amp;aa=on" target="_blank">aa=on<small>?dbg=perf&amp;bench=C&amp;fx=rays&amp;aa=on</small></a>
+    </div>
+    <p>見どころ: Ball のふちの滑らかさ（拡大して見る）と、iPad の fps。</p>
+    <p class="measured">PC 実測: 両方 60 fps で差なし。記録: iPad、1 万粒 + Rays で 57 → 19.5 fps。</p>
+  </section>
+
+</main>
+</body>
+</html>

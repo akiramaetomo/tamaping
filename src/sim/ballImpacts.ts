@@ -13,6 +13,7 @@ import {
   OVERLAP_RESTING_SPEED,
   TOUCH_DISTANCE,
 } from './overlapConstants';
+import { wallFrictionBounce } from './wallFriction';
 
 // Named knobs. Each one shapes one behaviour.
 // Times the Ball may be turned by impacts, and its path looked up again,
@@ -72,6 +73,8 @@ export type ImpactParams = {
   friction: number;
   restitution: number;
   wallRestitution: number;
+  // `Wall friction`; optional for callers that predate it (0: no grip).
+  wallFriction?: number;
 };
 
 // The particle state this works on (`OverlapParticles`).
@@ -87,6 +90,12 @@ export type ImpactParticles = {
   // Hit this step, and the relative speed of the first hit.
   readonly ballPushed: Uint8Array;
   readonly ballHitEnergy: Float64Array;
+  // Velocity that Ball Gravity added this step (px/s), before the walk. A
+  // bounce leaves it out, as an engine that adds a force inside its step
+  // does: otherwise a dot resting on the Ball under Gravity looks as if it
+  // approached and bounces off on every step.
+  readonly pullX: Float64Array;
+  readonly pullY: Float64Array;
 };
 
 // The Ball at the end of the step.
@@ -96,8 +105,9 @@ export type BallEnd = {
   vx: number;
   vy: number;
   angvel: number;
-  // Speed of the Ball after each wall it began to touch in this step.
-  wallHits: number[];
+  // Each wall the Ball began to touch in this step: the Ball's speed after
+  // the hit, and its centre's x when it hit.
+  wallHits: Array<{ energy: number; x: number }>;
 };
 
 export class BallImpactWalk {
@@ -123,6 +133,7 @@ export class BallImpactWalk {
   private contactJt = new Float64Array(64);
   private wallHit = 0;
   private readonly wallSpeed = new Float64Array(16);
+  private readonly wallX = new Float64Array(16);
 
   // The Ball during the walk.
   private bx = 0;
@@ -145,6 +156,8 @@ export class BallImpactWalk {
   private friction = 0;
   private restitution = 0;
   private wallRestitution = 0;
+  // Wall friction times the Ball's own friction (Rapier's Multiply rule).
+  private wallGrip = 0;
   private ballMass = 0;
   private invBall = 0;
   private invParticle = 0;
@@ -228,6 +241,7 @@ export class BallImpactWalk {
     this.friction = (ball.friction + params.friction) * 0.5;
     this.restitution = params.restitution;
     this.wallRestitution = params.wallRestitution;
+    this.wallGrip = (params.wallFriction ?? 0) * ball.friction;
     this.ballMass = ball.mass;
     this.invParticle = params.mass > 0 ? 1 / params.mass : 0;
     this.invInertiaParticle = this.r > 0 ? this.invParticle / (DISC_INERTIA * this.r * this.r) : 0;
@@ -352,8 +366,9 @@ export class BallImpactWalk {
         continue;
       }
       const fresh = !dots.ballTouch[k] && !dots.ballPushed[k];
-      if ((!this.held || fresh) && vn < -OVERLAP_RESTING_SPEED) {
-        this.contactTarget[c] = -this.restitution * vn;
+      const bounceVn = this.bounceApproach(c, vn);
+      if ((!this.held || fresh) && bounceVn < -OVERLAP_RESTING_SPEED) {
+        this.contactTarget[c] = -this.restitution * bounceVn;
       }
       this.recordHit(k);
     }
@@ -392,8 +407,9 @@ export class BallImpactWalk {
       if (vn >= 0) {
         continue;
       }
-      if (vn < -OVERLAP_RESTING_SPEED) {
-        this.contactTarget[0] = -this.restitution * vn;
+      const bounceVn = this.bounceApproach(0, vn);
+      if (bounceVn < -OVERLAP_RESTING_SPEED) {
+        this.contactTarget[0] = -this.restitution * bounceVn;
       }
       this.recordHit(what);
       this.solve(1);
@@ -409,8 +425,9 @@ export class BallImpactWalk {
     return false;
   }
 
-  // A wall has `Wall Bounce` and no friction. A held Ball does not bounce off
-  // a wall that it presses against.
+  // A wall has `Wall Bounce` and `Wall friction` (see `wallFriction.ts`). A
+  // held Ball does not bounce off a wall that it presses against; the wall
+  // still grips it, so a Ball dragged along a wall rolls.
   private hitWall(wall: number) {
     const horizontal = (wall & (WALL_LEFT | WALL_RIGHT)) !== 0;
     const sign = wall & (WALL_LEFT | WALL_TOP) ? 1 : -1;
@@ -424,6 +441,16 @@ export class BallImpactWalk {
       this.vx = away * sign;
     } else {
       this.vy = away * sign;
+    }
+    if (this.wallGrip > 0) {
+      const after = wallFrictionBounce(
+        this.vx, this.vy, this.w, this.R,
+        horizontal ? sign : 0, horizontal ? 0 : sign,
+        away - inward, this.wallGrip,
+      );
+      this.vx = after.vx;
+      this.vy = after.vy;
+      this.w = after.angvel;
     }
     this.recordWall(wall);
     return true;
@@ -533,6 +560,7 @@ export class BallImpactWalk {
     if (!(this.wallHit & wall)) {
       this.wallHit |= wall;
       this.wallSpeed[wall] = Math.hypot(this.vx, this.vy);
+      this.wallX[wall] = this.bx;
     }
   }
 
@@ -562,6 +590,12 @@ export class BallImpactWalk {
     const k = this.contact[c];
     return (this.dots.vx[k] - this.vx) * this.contactNx[c]
       + (this.dots.vy[k] - this.vy) * this.contactNy[c];
+  }
+
+  // The approach a bounce answers: without this step's Gravity pull.
+  private bounceApproach(c: number, vn: number) {
+    const k = this.contact[c];
+    return vn - (this.dots.pullX[k] * this.contactNx[c] + this.dots.pullY[k] * this.contactNy[c]);
   }
 
   // Accumulated normal and friction impulses (projected Gauss-Seidel), until
@@ -646,11 +680,13 @@ export class BallImpactWalk {
     const touching = this.wallHit | this.wallsAt(TOUCH_DISTANCE);
     const started = touching & ~this.wallTouch;
     this.wallTouch = touching;
-    const hits: number[] = [];
+    const hits: Array<{ energy: number; x: number }> = [];
     if (started) {
       for (const wall of WALLS) {
         if (started & wall) {
-          hits.push(this.wallHit & wall ? this.wallSpeed[wall] : Math.hypot(this.vx, this.vy));
+          hits.push(this.wallHit & wall
+            ? { energy: this.wallSpeed[wall], x: this.wallX[wall] }
+            : { energy: Math.hypot(this.vx, this.vy), x: this.bx });
         }
       }
     }

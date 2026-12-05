@@ -6,7 +6,20 @@ import {
   weaveVelocity,
   type WallTurn,
 } from './ballWeave';
+import { swerveRateFromStrength, swerveVelocity } from './ballSwerve';
+import { motorWallStep, pressMassScale, wallFrictionBounce, wallPressDecel, wallPressSpin } from './wallFriction';
+import { BallHand, handModeFromSpinByHand, type HandScene, type HandSpinMode } from './ballHand';
+import { driveTime } from './spinTurn';
 import { contactMaterial } from './contactMaterials';
+import {
+  CONTROL_GRAVITY_MAX_ACCEL,
+  CONTROL_GRAVITY_STRENGTH,
+  coreGravityAcceleration,
+  gravityAsVelocity,
+  gravityCoreRadius,
+  gravityShape,
+} from './gravityCore';
+import { impactPan } from './impactPan';
 import {
   randomDirectionVelocity,
   spiralSpeedFactor,
@@ -36,7 +49,6 @@ import {
   physicalTimeLimitMs,
 } from './physicalEntry';
 import type {
-  ColliderLayout,
   CollisionMode,
   DotpingSettings,
   OverlapBallContact,
@@ -74,6 +86,10 @@ type PreservedState = {
 export type ImpactEvent = {
   kind: 'ball-wall' | 'particle-wall' | 'ball-particle' | 'particle-particle';
   energy: number;
+  // Where it happened across the table: -1 at the left wall, 0 in the
+  // middle, 1 at the right wall (`impactPan`). A wall hit is placed at the
+  // body's centre, a hit between two bodies midway between their centres.
+  pan: number;
 };
 
 export type ParticleFormationTarget = {
@@ -89,10 +105,13 @@ export type StepMetrics = {
   preStepMs: number;
   postStepMs: number;
   lengthUnit: number;
-  colliderLayout: ColliderLayout;
   colliderCount: number;
-  // Engine that moved the particles this step (`js` only with `?ov=js` in
-  // `Independent overlap`).
+  // Set when the step was split into shorter Rapier steps because dots pressed
+  // onto the Ball by Gravity slid fast round it (see GRAVITY_SWEEP_PER_STEP).
+  pieces?: number;
+  // Engine that moved the particles this step: `js` (the TS engine) in
+  // `Independent overlap` unless `?ov=rapier`, and during the spread into
+  // `Physical collision`.
   overlapEngine?: OverlapEngine;
   // How the TS overlap engine meets a dot (`?bc=`); set with `js` only.
   overlapBallContact?: OverlapBallContact;
@@ -129,6 +148,8 @@ export type DotSnapshot = {
   // only while `readParticleAngles` is on, and is 0 otherwise.
   angle: number;
   visible: boolean;
+  // Spin in rad/s (Rapier `angvel()`); the Ball only.
+  spin?: number;
 };
 
 export type WorldSnapshot = {
@@ -137,6 +158,9 @@ export type WorldSnapshot = {
   particles: DotSnapshot[];
   controlBall: DotSnapshot;
   collisionMode: CollisionMode;
+  // The grip ring round a held Ball (`Spin & Flick`, `Twist`): its radius,
+  // and whether a second finger is turning the Ball.
+  gripRing?: { radius: number; turning: boolean };
 };
 
 const GROUP_CONTROL = 0x0001;
@@ -146,11 +170,27 @@ const VELOCITY_COMBI_BLEND = 0.52;
 const VELOCITY_COMBI_MAX_SPEED = 2400;
 const LINK_FLASH_SPEED = 36;
 const FLASH_SPIRAL_RADIAL_STEP_SCALE = 0.42;
-const CONTROL_GRAVITY_STRENGTH = 32_000_000;
-const CONTROL_GRAVITY_MAX_ACCEL = 3_600;
 const PARTICLE_CONTAINMENT_EPSILON = 0.25;
+// A held Ball this close to where a wall stops it (px) touches that wall and
+// can be pressed on it (`notePress`).
+const WALL_PRESS_TOUCH = 2;
+// A Rapier dot pressed onto the Ball by Gravity and sliding round it gains
+// energy when one step carries it far round the Ball's curve (Rapier fixes a
+// contact's direction for the whole step): at 60 Hz, dots of the user's
+// spinner (Gravity 3.8) sped up and flew off; at 120 Hz they stayed. So the
+// step is split while such a dot would sweep more than this angle (rad) of
+// the Ball in one step, into at most `GRAVITY_MAX_PIECES` pieces. A piece
+// costs as much as the whole crowd, so dots x pieces stays within
+// `GRAVITY_PIECE_DOTS` (the same on every device: 10 dots get 8 pieces, 200
+// get 2, 400 and more none), and never past the physics time limit. See
+// docs/tech/spin-and-curve-in-2d.md.
+const GRAVITY_SWEEP_PER_STEP = Math.PI / 180;
+const GRAVITY_MAX_PIECES = 8;
+const GRAVITY_PIECE_DOTS = 400;
 // Rapier 0.14's default solver substeps per step.
 const RAPIER_SUBSTEPS = 4;
+// Impacts at or below this energy make no sound event, from either engine.
+const IMPACT_ENERGY_MIN = 12;
 
 function groups(membership: number, filter: number) {
   return (membership << 16) | filter;
@@ -198,6 +238,7 @@ class OverlapParticleBody {
 
   // Damping is read from the settings every step.
   setLinearDamping() {}
+  setAngularDamping() {}
 }
 
 export class DotpingPhysicsWorld {
@@ -207,7 +248,7 @@ export class DotpingPhysicsWorld {
   // Particle angles cost one WASM read per body on Rapier, so the snapshot
   // reads them only while something draws them (shape `Turn` = `Spin`).
   readParticleAngles = false;
-  // Set while the trial engine moves the particles (`?ov=js`).
+  // Set while the TS engine moves the particles (see `StepMetrics.overlapEngine`).
   private overlap: OverlapParticles | null = null;
   // `Physical collision` entry (spec `Safe Entry Into Physical Collision`):
   // frames spent spreading a packed crowd with the TS engine (-1 when not
@@ -223,15 +264,22 @@ export class DotpingPhysicsWorld {
   private held: Array<{ id: number; state: BodyState }> = [];
   private stepCostMs = -1;
   private settleSteps = 0;
+  // Fastest turn rate (rad/s) round the Ball of a Rapier dot pressed onto it
+  // by Gravity, from the last Gravity pass; sets how many pieces a step is
+  // split into.
+  private gravitySweepRate = 0;
+  // Rapier time of one piece of the last step (ms).
+  private pieceCostMs = 0;
   private limitWait = 0;
   private flowWait = 0;
   private restState: 'flow-out' | 'at-limit' | 'field-full' = 'at-limit';
   private readonly separator = new OverlapSeparator();
-  private particleWallColliders: any[] = [];
-  private particleContactColliders: any[] = [];
+  // One collider per body: it meets walls and other bodies alike. The
+  // `Multiply` combine rule on the walls keeps `Wall Bounce` and `Contact
+  // Bounce` apart (see `material()`).
+  private particleColliders: any[] = [];
   private controlBall!: any;
-  private controlWallCollider: any = null;
-  private controlContactCollider: any = null;
+  private controlCollider: any = null;
   private wallColliders: any[] = [];
   private colliderRoles = new Map<number, BodyRole>();
   private settings: DotpingSettings;
@@ -240,6 +288,26 @@ export class DotpingPhysicsWorld {
   private weaveLastSpeed = 0;
   private pointerX = 0;
   private pointerY = 0;
+  // The fingers' ways to spin the Ball, and the motor (`ballHand.ts`). Its
+  // way comes from `Spin by hand`, unless `Spin Lab` chose one.
+  private readonly hand = new BallHand();
+  private handModeChosen: HandSpinMode | null = null;
+  // `overlayBallSpin`: whether an overlay asked for it, and its value.
+  private overlaySpinWanted = false;
+  private overlaySpinValue = 0;
+  // A held Ball pressed on a wall: how hard on each axis (0 to 1, in Ball
+  // radii past the wall), and which way the wall faces (`wallPressSpin`).
+  private pressX = 0;
+  private pressNx = 0;
+  private pressY = 0;
+  private pressNy = 0;
+  // Rapier dots carry a gravity force (cleared when gravity stops).
+  private gravityForces = false;
+  // Whether the Ball carries a reaction force from touching dots (`?gr=on`).
+  private ballReactionForce = false;
+  // Contacts of each collider that Rapier reported started and not yet
+  // stopped (from the collision events), by collider handle.
+  private readonly contactCounts = new Map<number, number>();
   private particleDiagnostics: ParticleDiagnostics = emptyParticleDiagnostics();
   private diagnosticsEnabled = false;
   private controlBallPresent = true;
@@ -251,7 +319,57 @@ export class DotpingPhysicsWorld {
     settings: DotpingSettings,
   ) {
     this.settings = { ...settings };
+    this.syncHandMode();
     this.rebuild();
+  }
+
+  // `Spin Lab`: the way the fingers spin the Ball, in place of `Spin by
+  // hand`; null goes back to the setting.
+  setHandSpinMode(mode: HandSpinMode | null) {
+    this.handModeChosen = mode ? { ...mode } : null;
+    this.syncHandMode();
+  }
+
+  // The way the fingers spin the Ball now, for the overlay.
+  get handSpinMode(): HandSpinMode {
+    return this.hand.mode;
+  }
+
+  private syncHandMode() {
+    this.hand.setMode(this.handModeChosen ?? handModeFromSpinByHand(this.settings.ballSpinByHand));
+  }
+
+  // What the hand needs of the Ball and the holding finger.
+  private handScene(): HandScene {
+    return {
+      ball: this.controlBallPresent ? this.controlBall : null,
+      radius: this.settings.controlBallRadius,
+      touchBall: this.settings.controlBallMode === 'touch',
+      pointer: { active: this.pointerActive, x: this.pointerX, y: this.pointerY },
+    };
+  }
+
+  // The Ball's spin now (rad/s, clockwise positive), read on the spot (for
+  // tests; overlays use `overlayBallSpin`).
+  get ballSpin(): number {
+    return this.controlBallPresent ? this.controlBall.angvel() : 0;
+  }
+
+  // The Ball's spin for the overlays, as the last step left it. The step
+  // reads it, not the overlay: on iPad Safari (WebKit 27.2, 2026-12-03)
+  // Rapier's spin read traps ("Unreachable code should not be executed")
+  // when the overlay makes it, while the same read inside the step works
+  // (`docs/troubleshooting.md`). Asked for once, it is read every step.
+  get overlayBallSpin(): number {
+    this.overlaySpinWanted = true;
+    return this.controlBallPresent ? this.overlaySpinValue : 0;
+  }
+
+  // How hard the finger presses the held Ball on a wall now (0 to 1; the
+  // harder of two walls in a corner), as the last step left it. A plain
+  // number: no Rapier read.
+  get wallPress(): number {
+    return Math.max(this.pressX, this.pressY);
   }
 
   get particleCount() {
@@ -260,10 +378,6 @@ export class DotpingPhysicsWorld {
 
   get lengthUnit() {
     return this.settings.rapierLengthUnit;
-  }
-
-  get colliderLayout() {
-    return this.settings.colliderLayout;
   }
 
   get overlapEngine(): OverlapEngine {
@@ -311,6 +425,7 @@ export class DotpingPhysicsWorld {
     const preserved = this.captureState();
     const previous = this.settings;
     this.settings = { ...settings };
+    this.syncHandMode();
 
     if (needsWorldRebuild(previous, this.settings)) {
       this.rebuild(preserved);
@@ -465,15 +580,56 @@ export class DotpingPhysicsWorld {
         this.hideTouchControlBall();
       }
     }
+
+    this.hand.pointerChanged(this.handScene(), wasActive);
+  }
+
+  // The grip ring's least radius in world px (from `GRIP_RING_RADIUS` CSS px).
+  setGripRingRadius(radius: number) {
+    this.hand.setGripRingRadius(radius);
+  }
+
+  // The second finger (`Spin & Flick`, `Twist`); see `BallHand`.
+  setTurnPointer(active: boolean, x: number, y: number) {
+    this.hand.setTurnPointer(this.handScene(), active, x, y);
+  }
+
+  // `Twist`: the first finger lifts while a turning second finger stays; the
+  // second finger now holds the Ball where it is. Returns false when there
+  // is nothing to hand over; the first finger then simply lets go.
+  handOverTurnPointer() {
+    const holder = this.hand.handOverTurnPointer(this.handScene());
+    if (!holder) {
+      return false;
+    }
+    this.pointerX = holder.x;
+    this.pointerY = holder.y;
+    return true;
   }
 
   step(dt: number): { impacts: ImpactEvent[]; metrics: StepMetrics } {
     const preStartedAt = performance.now();
-    this.world.timestep = dt;
+    const pieces = this.overlap ? 1 : this.gravityPieces(dt);
+    const piece = dt / pieces;
+    this.world.timestep = piece;
+    this.hand.track(this.handScene(), dt);
     this.driveControlBall(dt);
+    const handScene = this.handScene();
+    const drive = this.settings.ballSpinMotor ? this.settings.ballSpinDrive : null;
+    const driveSeconds = driveTime(this.settings.controlBallMass, handScene.radius, this.settings.ballSpinTorque);
+    // A motor and one wall pressing on the Ball are solved together
+    // (`motorWallStep`); otherwise the motor, then the wall.
+    const motorAtWall = drive !== null && this.motorMeetsOneWall();
+    this.hand.applySpin(handScene, motorAtWall ? null : drive, dt, driveSeconds);
+    this.applyWallPress(dt, motorAtWall && drive !== null ? { free: drive, time: driveSeconds } : null);
     this.applyVelocityCombi(dt);
-    this.applyControlGravity(dt);
+    this.applyControlGravity(piece);
     this.applyBallWeave(dt);
+    this.applyBallSwerve(dt);
+    // A held Ball keeps the pointer's command through every piece.
+    const command = pieces > 1 && this.pointerActive && this.controlBallPresent
+      ? this.controlBall.linvel()
+      : null;
 
     const startedAt = performance.now();
     const overlap = this.overlap;
@@ -501,6 +657,16 @@ export class DotpingPhysicsWorld {
       }
     }
     this.world.step(this.eventQueue);
+    const pieceImpacts: ImpactEvent[] = [];
+    for (let k = 1; k < pieces; k += 1) {
+      pieceImpacts.push(...this.collectImpacts(false));
+      this.containControlBall();
+      if (command) {
+        this.controlBall.setLinvel(command, true);
+      }
+      this.applyControlGravity(piece);
+      this.world.step(this.eventQueue);
+    }
     if (ballEnd) {
       const damping = this.settings.controlBallLinearDamping;
       const rest = (1 + (dt * damping) / RAPIER_SUBSTEPS) / (1 + dt * damping);
@@ -515,13 +681,21 @@ export class DotpingPhysicsWorld {
     this.containControlBall();
     this.containParticles();
     const impacts = this.collectImpacts(ballEnd !== null);
+    impacts.push(...pieceImpacts);
+    if (pieces > 1) {
+      this.pieceCostMs = (endedAt - startedAt) / pieces;
+    }
     if (ballEnd) {
-      for (const energy of ballEnd.wallHits) {
-        overlapImpacts.push({ kind: 'ball-wall', energy });
+      for (const hit of ballEnd.wallHits) {
+        overlapImpacts.push({
+          kind: 'ball-wall',
+          energy: hit.energy,
+          pan: impactPan(hit.x, this.widthValue),
+        });
       }
     }
     for (const impact of overlapImpacts) {
-      if (impact.energy > 12) {
+      if (impact.energy > IMPACT_ENERGY_MIN) {
         impacts.push(impact);
       }
     }
@@ -532,6 +706,9 @@ export class DotpingPhysicsWorld {
       this.keepPhysicsTimeLimit(endedAt - startedAt);
     }
     const entry = spreading ? 'spreading' : this.physicalEntry;
+    if (this.overlaySpinWanted && this.controlBallPresent) {
+      this.overlaySpinValue = this.controlBall.angvel();
+    }
     return {
       impacts,
       metrics: {
@@ -539,8 +716,8 @@ export class DotpingPhysicsWorld {
         preStepMs: startedAt - preStartedAt,
         postStepMs: performance.now() - endedAt,
         lengthUnit: this.settings.rapierLengthUnit,
-        colliderLayout: this.settings.colliderLayout,
         colliderCount: this.colliderCount,
+        ...(pieces > 1 ? { pieces } : {}),
         overlapEngine: overlap ? 'js' : 'rapier',
         ...(overlap ? { overlapBallContact: this.settings.overlapBallContact } : {}),
         ...(entry ? { physicalEntry: entry } : {}),
@@ -601,8 +778,7 @@ export class DotpingPhysicsWorld {
     this.overlap = null;
     this.entryFrames = -1;
     this.particles = [];
-    this.particleWallColliders = [];
-    this.particleContactColliders = [];
+    this.particleColliders = [];
     if (store) {
       for (let index = 0; index < store.count; index += 1) {
         this.addRapierParticle(
@@ -735,14 +911,12 @@ export class DotpingPhysicsWorld {
     } else {
       for (let index = 0; index < host.length; index += 1) {
         if (host[index] >= 0) {
-          this.colliderRoles.delete(this.particleWallColliders[index].handle);
-          this.colliderRoles.delete(this.particleContactColliders[index].handle);
+          this.colliderRoles.delete(this.particleColliders[index].handle);
           this.world.removeRigidBody(this.particles[index]);
         }
       }
       this.particles = keep.map((index) => this.particles[index]);
-      this.particleWallColliders = keep.map((index) => this.particleWallColliders[index]);
-      this.particleContactColliders = keep.map((index) => this.particleContactColliders[index]);
+      this.particleColliders = keep.map((index) => this.particleColliders[index]);
     }
     this.ids = keep.map((index) => this.ids[index]);
     return moved.size;
@@ -818,7 +992,7 @@ export class DotpingPhysicsWorld {
     }
   }
 
-  // The Ball as the trial engine sees it; null while it is absent (`Touch`).
+  // The Ball as the TS engine sees it; null while it is absent (`Touch`).
   private overlapBall(): OverlapBall | null {
     if (!this.controlBallPresent) {
       return null;
@@ -860,7 +1034,9 @@ export class DotpingPhysicsWorld {
       friction: this.settings.particleFriction,
       restitution: this.material().contactRestitution,
       wallRestitution: this.settings.wallRestitution,
+      wallFriction: this.settings.wallFriction,
       linearDamping: this.settings.particleLinearDamping,
+      angularDamping: this.settings.particleSpinDamping,
       ballContact: this.settings.overlapBallContact,
     };
   }
@@ -868,6 +1044,7 @@ export class DotpingPhysicsWorld {
   // Particles in ID order, so each dot keeps its colour and drawing order.
   // Resting dots are included at their hosts with `visible: false`.
   snapshot(): WorldSnapshot {
+    const gripRing = this.hand.ring(this.handScene());
     const angles = this.readParticleAngles;
     const radius = this.settings.particleRadius;
     const particles: DotSnapshot[] = new Array(this.particles.length + this.resting.length + this.held.length);
@@ -915,8 +1092,10 @@ export class DotpingPhysicsWorld {
         speed: Math.hypot(controlVelocity.x, controlVelocity.y),
         angle: this.controlBall.rotation(),
         visible: this.controlBallPresent,
+        spin: this.controlBall.angvel(),
       },
       collisionMode: this.settings.collisionMode,
+      ...(gripRing ? { gripRing } : {}),
     };
   }
 
@@ -931,17 +1110,16 @@ export class DotpingPhysicsWorld {
     this.resting = [];
     this.held = [];
     this.restartStepCost();
-    this.particleWallColliders = [];
-    this.particleContactColliders = [];
+    this.particleColliders = [];
     this.wallColliders = [];
-    this.controlWallCollider = null;
-    this.controlContactCollider = null;
+    this.controlCollider = null;
     // Rapier worlds live in WASM memory, which the JS garbage collector never
     // reclaims; without `free()` every resize, rebuild or preset change leaked
     // a whole world. Nothing keeps a handle into the old world past this point.
     this.eventQueue?.free();
     this.world?.free();
     this.world = new this.rapier.World({ x: 0, y: 0 });
+    this.contactCounts.clear();
     this.world.lengthUnit = this.settings.rapierLengthUnit;
     this.eventQueue = new this.rapier.EventQueue(true);
 
@@ -994,18 +1172,14 @@ export class DotpingPhysicsWorld {
     const body = this.world.createRigidBody(
       this.rapier.RigidBodyDesc.fixed().setTranslation(x, y),
     );
-    let desc = this.rapier.ColliderDesc.cuboid(halfWidth, halfHeight)
-      .setRestitution(this.settings.wallRestitution)
-      .setFriction(0)
+    const multiply = this.rapier.CoefficientCombineRule.Multiply;
+    const desc = this.rapier.ColliderDesc.cuboid(halfWidth, halfHeight)
+      .setRestitution(this.material().wallRestitution)
+      .setRestitutionCombineRule(multiply)
+      .setFriction(this.material().wallFriction)
+      .setFrictionCombineRule(multiply)
       .setActiveEvents(this.rapier.ActiveEvents.COLLISION_EVENTS)
       .setCollisionGroups(groups(GROUP_WALL, GROUP_CONTROL | GROUP_PARTICLE));
-    if (this.settings.colliderLayout === 'single') {
-      const multiply = this.rapier.CoefficientCombineRule.Multiply;
-      desc = desc
-        .setRestitution(this.material().wallRestitution)
-        .setRestitutionCombineRule(multiply)
-        .setFrictionCombineRule(multiply);
-    }
     const collider = this.world.createCollider(desc, body);
     this.colliderRoles.set(collider.handle, role);
     this.wallColliders.push(collider);
@@ -1024,48 +1198,22 @@ export class DotpingPhysicsWorld {
         .setAngvel(state?.angvel ?? 0)
         .setCcdEnabled(true)
         .setCanSleep(false)
-        .setLinearDamping(this.settings.controlBallLinearDamping),
+        .setLinearDamping(this.settings.controlBallLinearDamping)
+        .setAngularDamping(this.settings.ballSpinDamping),
     );
     this.controlBall = body;
 
-    if (this.settings.colliderLayout === 'single') {
-      const collider = this.world.createCollider(
-        this.rapier.ColliderDesc.ball(radius)
-          .setDensity(this.settings.controlBallMass / Math.max(Math.PI * radius * radius, 1))
-          .setRestitution(this.material().contactRestitution)
-          .setFriction(this.settings.controlBallFriction)
-          .setActiveEvents(this.rapier.ActiveEvents.COLLISION_EVENTS)
-          .setCollisionGroups(groups(GROUP_CONTROL, GROUP_WALL | GROUP_PARTICLE)),
-        body,
-      );
-      this.controlWallCollider = collider;
-      this.controlContactCollider = collider;
-      this.colliderRoles.set(collider.handle, 'control');
-      return;
-    }
-
-    const wallCollider = this.world.createCollider(
-      this.rapier.ColliderDesc.ball(radius)
-        .setDensity(0)
-        .setRestitution(this.settings.wallRestitution)
-        .setFriction(0)
-        .setActiveEvents(this.rapier.ActiveEvents.COLLISION_EVENTS)
-        .setCollisionGroups(groups(GROUP_CONTROL, GROUP_WALL)),
-      body,
-    );
-    const contactCollider = this.world.createCollider(
+    const collider = this.world.createCollider(
       this.rapier.ColliderDesc.ball(radius)
         .setDensity(this.settings.controlBallMass / Math.max(Math.PI * radius * radius, 1))
-        .setRestitution(this.settings.contactRestitution)
+        .setRestitution(this.material().contactRestitution)
         .setFriction(this.settings.controlBallFriction)
         .setActiveEvents(this.rapier.ActiveEvents.COLLISION_EVENTS)
-        .setCollisionGroups(groups(GROUP_CONTROL, GROUP_PARTICLE)),
+        .setCollisionGroups(groups(GROUP_CONTROL, GROUP_WALL | GROUP_PARTICLE)),
       body,
     );
-    this.controlWallCollider = wallCollider;
-    this.controlContactCollider = contactCollider;
-    this.colliderRoles.set(wallCollider.handle, 'control');
-    this.colliderRoles.set(contactCollider.handle, 'control');
+    this.controlCollider = collider;
+    this.colliderRoles.set(collider.handle, 'control');
   }
 
   private createParticles(preserved?: BodyState[], entry?: { plain: boolean }) {
@@ -1136,49 +1284,22 @@ export class DotpingPhysicsWorld {
         .setRotation(angle)
         .setLinvel(vx, vy)
         .setAngvel(angvel)
-        .setLinearDamping(this.settings.particleLinearDamping),
+        .setLinearDamping(this.settings.particleLinearDamping)
+        .setAngularDamping(this.settings.particleSpinDamping),
     );
 
-    if (this.settings.colliderLayout === 'single') {
-      const collider = this.world.createCollider(
-        this.rapier.ColliderDesc.ball(radius)
-          .setDensity(this.settings.particleMass / Math.max(Math.PI * radius * radius, 1))
-          .setRestitution(this.material().contactRestitution)
-          .setFriction(this.settings.particleFriction)
-          .setActiveEvents(this.rapier.ActiveEvents.COLLISION_EVENTS)
-          .setCollisionGroups(groups(GROUP_PARTICLE, GROUP_WALL | particleFilter)),
-        body,
-      );
-      this.particles.push(body);
-      this.particleWallColliders.push(collider);
-      this.particleContactColliders.push(collider);
-      this.colliderRoles.set(collider.handle, 'particle');
-      return;
-    }
-
-    const wallCollider = this.world.createCollider(
-      this.rapier.ColliderDesc.ball(radius)
-        .setDensity(0)
-        .setRestitution(this.settings.wallRestitution)
-        .setFriction(0)
-        .setActiveEvents(this.rapier.ActiveEvents.COLLISION_EVENTS)
-        .setCollisionGroups(groups(GROUP_PARTICLE, GROUP_WALL)),
-      body,
-    );
-    const contactCollider = this.world.createCollider(
+    const collider = this.world.createCollider(
       this.rapier.ColliderDesc.ball(radius)
         .setDensity(this.settings.particleMass / Math.max(Math.PI * radius * radius, 1))
-        .setRestitution(this.settings.contactRestitution)
+        .setRestitution(this.material().contactRestitution)
         .setFriction(this.settings.particleFriction)
         .setActiveEvents(this.rapier.ActiveEvents.COLLISION_EVENTS)
-        .setCollisionGroups(groups(GROUP_PARTICLE, particleFilter)),
+        .setCollisionGroups(groups(GROUP_PARTICLE, GROUP_WALL | particleFilter)),
       body,
     );
     this.particles.push(body);
-    this.particleWallColliders.push(wallCollider);
-    this.particleContactColliders.push(contactCollider);
-    this.colliderRoles.set(wallCollider.handle, 'particle');
-    this.colliderRoles.set(contactCollider.handle, 'particle');
+    this.particleColliders.push(collider);
+    this.colliderRoles.set(collider.handle, 'particle');
   }
 
   private particlePositions(preserved?: BodyState[]) {
@@ -1254,14 +1375,19 @@ export class DotpingPhysicsWorld {
   }
 
   private driveControlBall(dt: number) {
+    this.pressX = 0;
+    this.pressY = 0;
     if (!this.controlBallPresent || !this.pointerActive) {
       return;
     }
 
     const pos = this.controlBall.translation();
     const radius = this.settings.controlBallRadius;
-    const targetX = clamp(this.pointerX, radius, this.widthValue - radius);
-    const targetY = clamp(this.pointerY, radius, this.heightValue - radius);
+    // The hand says where the held Ball goes (`Twist`, `Pivot`).
+    const goal = this.hand.holdGoal(this.handScene(), dt);
+    const targetX = clamp(goal.x, radius, this.widthValue - radius);
+    const targetY = clamp(goal.y, radius, this.heightValue - radius);
+    this.notePress(pos, goal, targetX, targetY, radius);
     const desiredX = targetX - pos.x;
     const desiredY = targetY - pos.y;
     const distance = Math.hypot(desiredX, desiredY);
@@ -1285,6 +1411,76 @@ export class DotpingPhysicsWorld {
     );
   }
 
+  // The finger past a wall that the held Ball touches presses it on that
+  // wall: the goal was cut back to the wall by `goal - target`.
+  private notePress(
+    pos: { x: number; y: number },
+    goal: { x: number; y: number },
+    targetX: number,
+    targetY: number,
+    radius: number,
+  ) {
+    if (this.settings.wallPress === 'off' || radius <= 0) {
+      return;
+    }
+    const past = (value: number) => Math.min(Math.abs(value) / radius, 1);
+    if (goal.x !== targetX && Math.abs(pos.x - targetX) <= WALL_PRESS_TOUCH) {
+      this.pressX = past(goal.x - targetX);
+      this.pressNx = goal.x < targetX ? 1 : -1;
+    }
+    if (goal.y !== targetY && Math.abs(pos.y - targetY) <= WALL_PRESS_TOUCH) {
+      this.pressY = past(goal.y - targetY);
+      this.pressNy = goal.y < targetY ? 1 : -1;
+    }
+  }
+
+  // A held Ball pressed on a wall loses spin to `Wall friction` as hard as
+  // the finger presses (spec `Proposed: a held Ball pressed on a wall`).
+  // After `Spin drive` and `Rub`; a `Grip` finger turning the Ball wins.
+  // The held Ball is pressed on exactly one wall that grips, and no second
+  // finger turns it: the case `motorWallStep` solves.
+  private motorMeetsOneWall(): boolean {
+    const grip = this.settings.wallFriction * this.settings.controlBallFriction;
+    return grip > 0 && (this.pressX > 0) !== (this.pressY > 0) && !this.hand.turning();
+  }
+
+  private applyWallPress(dt: number, motor: { free: number; time: number } | null = null) {
+    if (this.pressX <= 0 && this.pressY <= 0) {
+      return;
+    }
+    const grip = this.settings.wallFriction * this.settings.controlBallFriction;
+    if (grip <= 0 || this.hand.turningByGrip()) {
+      return;
+    }
+    const radius = this.settings.controlBallRadius;
+    const velocity = this.controlBall.linvel();
+    // The finger presses with a force: a heavier Ball feels less of it.
+    // `wallPressStrength`: `Spin Lab`'s `Press strength` (1 in the main app).
+    const scale = pressMassScale(
+      this.settings.controlBallMass, this.settings.wallPress === 'accel' ? 'accel' : 'on')
+      * (this.settings.wallPressStrength ?? 1);
+    if (motor) {
+      const nx = this.pressX > 0 ? this.pressNx : 0;
+      const ny = this.pressX > 0 ? 0 : this.pressNy;
+      const press = this.pressX > 0 ? this.pressX : this.pressY;
+      // The spin at which the contact point does not slide on the wall.
+      const rolling = (velocity.x * -ny + velocity.y * nx) / radius;
+      this.controlBall.setAngvel(motorWallStep(
+        this.controlBall.angvel(), motor.free, motor.time,
+        wallPressDecel(radius, press, grip, scale), rolling, dt,
+      ), true);
+      return;
+    }
+    let spin = this.controlBall.angvel();
+    if (this.pressX > 0) {
+      spin = wallPressSpin(spin, velocity.x, velocity.y, radius, this.pressNx, 0, this.pressX, grip, dt, scale);
+    }
+    if (this.pressY > 0) {
+      spin = wallPressSpin(spin, velocity.x, velocity.y, radius, 0, this.pressNy, this.pressY, grip, dt, scale);
+    }
+    this.controlBall.setAngvel(spin, true);
+  }
+
   private containControlBall() {
     if (!this.controlBallPresent) {
       return;
@@ -1300,20 +1496,19 @@ export class DotpingPhysicsWorld {
       return;
     }
 
-    let nextVx = velocity.x;
-    let nextVy = velocity.y;
-    const bounce = this.settings.wallRestitution;
-
-    if (nextX !== position.x) {
-      nextVx = position.x < nextX ? Math.abs(velocity.x) * bounce : -Math.abs(velocity.x) * bounce;
-    }
-
-    if (nextY !== position.y) {
-      nextVy = position.y < nextY ? Math.abs(velocity.y) * bounce : -Math.abs(velocity.y) * bounce;
-    }
-
+    // Rapier finds a wall only once the Ball has sunk into it, so this guard
+    // makes most of the Ball's wall bounces in `Physical collision`; it
+    // applies `Wall friction` the way the TS engines do.
+    const grip = this.settings.wallFriction * this.settings.controlBallFriction;
+    const after = containedBounce(
+      position, velocity, this.controlBall.angvel(), nextX, nextY, radius,
+      this.settings.wallRestitution, grip,
+    );
     this.controlBall.setTranslation({ x: nextX, y: nextY }, true);
-    this.controlBall.setLinvel({ x: nextVx, y: nextVy }, true);
+    this.controlBall.setLinvel({ x: after.vx, y: after.vy }, true);
+    if (grip > 0) {
+      this.controlBall.setAngvel(after.angvel, true);
+    }
   }
 
   private showTouchControlBall(x: number, y: number) {
@@ -1351,21 +1546,16 @@ export class DotpingPhysicsWorld {
   }
 
   private setControlCollidersEnabled(enabled: boolean) {
-    if (this.settings.colliderLayout === 'single') {
-      setColliderEnabled(
-        this.controlContactCollider,
-        enabled,
-        groups(GROUP_CONTROL, GROUP_WALL | GROUP_PARTICLE),
-      );
-      return;
-    }
-
-    setColliderEnabled(this.controlWallCollider, enabled, groups(GROUP_CONTROL, GROUP_WALL));
-    setColliderEnabled(this.controlContactCollider, enabled, groups(GROUP_CONTROL, GROUP_PARTICLE));
+    setColliderEnabled(
+      this.controlCollider,
+      enabled,
+      groups(GROUP_CONTROL, GROUP_WALL | GROUP_PARTICLE),
+    );
   }
 
   private containParticles() {
     const radius = this.settings.particleRadius;
+    const grip = this.settings.wallFriction * this.settings.particleFriction;
     let recovered = 0;
     let outOfBounds = 0;
     let nonFinite = 0;
@@ -1414,20 +1604,21 @@ export class DotpingPhysicsWorld {
         }
       }
 
-      let nextVx = velocityFinite ? velocity.x : 0;
-      let nextVy = velocityFinite ? velocity.y : 0;
-      const bounce = this.settings.wallRestitution;
-
-      if (outX) {
-        nextVx = position.x < nextX ? Math.abs(nextVx) * bounce : -Math.abs(nextVx) * bounce;
-      }
-
-      if (outY) {
-        nextVy = position.y < nextY ? Math.abs(nextVy) * bounce : -Math.abs(nextVy) * bounce;
-      }
-
+      const after = containedBounce(
+        position,
+        velocityFinite ? velocity : { x: 0, y: 0 },
+        particle.angvel(),
+        outX ? nextX : position.x,
+        outY ? nextY : position.y,
+        radius,
+        this.settings.wallRestitution,
+        grip,
+      );
       particle.setTranslation({ x: nextX, y: nextY }, true);
-      particle.setLinvel({ x: nextVx, y: nextVy }, true);
+      particle.setLinvel({ x: after.vx, y: after.vy }, true);
+      if (grip > 0 && particle.setAngvel) {
+        particle.setAngvel(after.angvel, true);
+      }
       recovered += 1;
     }
 
@@ -1544,21 +1735,75 @@ export class DotpingPhysicsWorld {
   }
 
   private applyControlGravity(dt: number) {
-    if (
-      !this.controlBallPresent ||
-      this.settings.gravityMode === 'none' ||
-      this.settings.gravityStrength <= 0
-    ) {
+    const active = this.controlBallPresent &&
+      this.settings.gravityMode !== 'none' &&
+      this.settings.gravityStrength > 0;
+    // `?gc=full` only. Rapier dots: a dot that touches something takes Gravity as a force,
+    // which the solver adds inside the step, so a resting dot is not bounced
+    // off (added to the velocity before the step, the pull looks to the
+    // solver like an approach, and each bounce gains a little). A free dot
+    // takes it as a velocity change: a pull toward the centre applied once
+    // per step keeps the dot's rotation round the Ball exactly, whereas a
+    // force held over Rapier's substeps lags behind the moving dot and adds
+    // rotation. See docs/tech/spin-and-curve-in-2d.md.
+    // The fade and the core (and `full` with `?gapply=velocity`) give every
+    // dot the pull as a velocity change and cap its whole speed instead.
+    const shape = gravityShape(this.settings);
+    const asVelocity = gravityAsVelocity(this.settings);
+    const asForce = active && !asVelocity && !this.overlap;
+    if (this.gravityForces && !asForce) {
+      for (const particle of this.particles) {
+        particle.resetForces?.(true);
+      }
+      this.gravityForces = false;
+    }
+    // TS engine dots: the pull of this step, which their bounces leave out
+    // (see `ImpactParticles.pullX`). Kept at 0 with the fade (default) and
+    // with the core (unless `?gapply=force`).
+    const pull = active && !asVelocity ? this.overlap : null;
+    if (this.overlap && this.overlap !== pull) {
+      this.overlap.pullX.fill(0);
+      this.overlap.pullY.fill(0);
+    }
+    this.gravitySweepRate = 0;
+    if (this.ballReactionForce) {
+      this.controlBall.resetForces(true);
+      this.ballReactionForce = false;
+    }
+    if (!active) {
       return;
     }
+    // `Gravity reaction` (Mode card): every pull on a dot pulls the released Ball
+    // back the other way (Newton's third law), so the pair's centre of mass
+    // stays put. One-way, a dot resting on the Ball pushes it away for ever.
+    // The sums are the dots' gain of momentum: per second for the dots that
+    // take it as a force, per step for those that take it as a velocity.
+    const reaction = this.settings.gravityReaction && !this.pointerActive;
+    const dotMass = this.settings.particleMass;
+    let reactionForceX = 0;
+    let reactionForceY = 0;
+    let reactionKickX = 0;
+    let reactionKickY = 0;
 
     const directionSign = this.settings.gravityMode === 'antigravity' ? -1 : 1;
     const center = this.controlBall.translation();
+    const ballVelocity = asForce ? this.controlBall.linvel() : null;
+    let sweepRate = 0;
     const softening = Math.max(this.settings.controlBallRadius * 0.9, 1);
     const contactDistance = this.settings.controlBallRadius + this.settings.particleRadius;
+    // `fade` (default): gravity fades to 0 over the last 4 dot radii, so a
+    // touching dot does not press on the Ball and friction cannot turn it.
+    // `?gc=full` (trial) keeps it in full down to contact.
+    const fade = shape === 'fade';
+    // `Gravity core` (Mode card): one formula for every dot, without the
+    // softening, the cap or the fade. See `gravityCore.ts`.
+    const core = shape === 'core'
+      ? gravityCoreRadius(this.settings.controlBallRadius, this.settings.gravityCoreRadius)
+      : 0;
     const contactReliefDistance = this.settings.particleRadius * 4;
 
-    for (const particle of this.particles) {
+    for (let index = 0; index < this.particles.length; index += 1) {
+      const particle = this.particles[index];
       const pos = particle.translation();
       const velocity = particle.linvel();
       const dx = center.x - pos.x;
@@ -1566,28 +1811,119 @@ export class DotpingPhysicsWorld {
       const distance = Math.hypot(dx, dy);
 
       if (distance <= 0.001) {
+        if (asForce) {
+          particle.resetForces(true);
+        }
+        if (pull) {
+          pull.pullX[index] = 0;
+          pull.pullY[index] = 0;
+        }
         continue;
       }
 
       const surfaceGap = distance - contactDistance;
-      const contactScale = clamp(surfaceGap / Math.max(contactReliefDistance, 1), 0, 1);
-      const acceleration = Math.min(
-        (CONTROL_GRAVITY_STRENGTH * this.settings.gravityStrength) /
-          (distance * distance + softening * softening),
-        CONTROL_GRAVITY_MAX_ACCEL * this.settings.gravityStrength,
-      ) * contactScale;
+      const contactScale = fade ? clamp(surfaceGap / Math.max(contactReliefDistance, 1), 0, 1) : 1;
+      const acceleration = core > 0
+        ? coreGravityAcceleration(distance, core, this.settings.gravityStrength)
+        : Math.min(
+          (CONTROL_GRAVITY_STRENGTH * this.settings.gravityStrength) /
+            (distance * distance + softening * softening),
+          CONTROL_GRAVITY_MAX_ACCEL * this.settings.gravityStrength,
+        ) * contactScale;
+      const ax = (dx / distance) * acceleration * directionSign;
+      const ay = (dy / distance) * acceleration * directionSign;
+      // The fade (default) keeps the first version's cap on the whole speed, which
+      // also braked motion across the pull; so does the core.
+      const next = asVelocity
+        ? limitVelocity({ x: velocity.x + ax * dt, y: velocity.y + ay * dt }, VELOCITY_COMBI_MAX_SPEED)
+        : pullWithinCap(velocity, ax, ay, dt, VELOCITY_COMBI_MAX_SPEED);
 
-      particle.setLinvel(
-        limitVelocity(
-          {
-            x: velocity.x + (dx / distance) * acceleration * directionSign * dt,
-            y: velocity.y + (dy / distance) * acceleration * directionSign * dt,
-          },
-          VELOCITY_COMBI_MAX_SPEED,
-        ),
-        true,
-      );
+      if (asForce) {
+        if (ballVelocity && surfaceGap < 1) {
+          // Turn rate round the Ball of a dot at its surface.
+          const across = ((velocity.x - ballVelocity.x) * dy - (velocity.y - ballVelocity.y) * dx) / distance;
+          sweepRate = Math.max(sweepRate, Math.abs(across) / distance);
+        }
+        particle.resetForces(false);
+        if (this.touchingSomething(index)) {
+          const scale = particle.mass() / Math.max(dt, 1e-6);
+          const forceX = (next.x - velocity.x) * scale;
+          const forceY = (next.y - velocity.y) * scale;
+          particle.addForce({ x: forceX, y: forceY }, true);
+          reactionForceX += forceX;
+          reactionForceY += forceY;
+        } else {
+          particle.setLinvel(next, true);
+          reactionKickX += (next.x - velocity.x) * dotMass;
+          reactionKickY += (next.y - velocity.y) * dotMass;
+        }
+        continue;
+      }
+
+      if (pull) {
+        pull.pullX[index] = next.x - velocity.x;
+        pull.pullY[index] = next.y - velocity.y;
+      }
+      particle.setLinvel(next, true);
+      reactionKickX += (next.x - velocity.x) * dotMass;
+      reactionKickY += (next.y - velocity.y) * dotMass;
     }
+    if (reaction) {
+      // The Ball takes the dots' own speed cap along the pull, so a Ball far
+      // lighter than the dots (`宇宙波`: 0.1 against 2000 dots of 100) is not
+      // thrown without limit (it reached 10^7 px/s). A tighter cap on the
+      // pull itself was tried and rejected: it gave a light Ball
+      // (`Many-Colored Fish`) its drift back.
+      const ballMass = Math.max(this.settings.controlBallMass, 1e-6);
+      const step = Math.max(dt, 1e-6);
+      const pullX = -(reactionForceX + reactionKickX / step) / ballMass;
+      const pullY = -(reactionForceY + reactionKickY / step) / ballMass;
+      const ballVelocityNow = this.controlBall.linvel();
+      const capped = pullWithinCap(ballVelocityNow, pullX, pullY, step, VELOCITY_COMBI_MAX_SPEED);
+      const allowed = Math.hypot(capped.x - ballVelocityNow.x, capped.y - ballVelocityNow.y);
+      const scale = Math.min(1, allowed / Math.max(Math.hypot(pullX, pullY) * step, 1e-9));
+      if (reactionForceX !== 0 || reactionForceY !== 0) {
+        this.controlBall.addForce({ x: -reactionForceX * scale, y: -reactionForceY * scale }, true);
+        this.ballReactionForce = true;
+      }
+      if (reactionKickX !== 0 || reactionKickY !== 0) {
+        this.controlBall.setLinvel({
+          x: ballVelocityNow.x - (reactionKickX * scale) / ballMass,
+          y: ballVelocityNow.y - (reactionKickY * scale) / ballMass,
+        }, true);
+      }
+    }
+    this.gravityForces = asForce;
+    this.gravitySweepRate = sweepRate;
+  }
+
+  // How many pieces this step is split into (see GRAVITY_SWEEP_PER_STEP).
+  private gravityPieces(dt: number) {
+    const sweep = this.gravitySweepRate * dt;
+    if (sweep <= GRAVITY_SWEEP_PER_STEP) {
+      return 1;
+    }
+    let pieces = Math.min(
+      Math.ceil(sweep / GRAVITY_SWEEP_PER_STEP),
+      GRAVITY_MAX_PIECES,
+      Math.floor(GRAVITY_PIECE_DOTS / Math.max(this.particles.length, 1)),
+    );
+    if (pieces <= 1) {
+      return 1;
+    }
+    const limitMs = physicalTimeLimitMs(this.settings.physicalTargetFps);
+    const pieceMs = this.pieceCostMs > 0 ? this.pieceCostMs : Math.max(this.stepCostMs, 0);
+    if (pieceMs > 0) {
+      pieces = Math.min(pieces, Math.max(1, Math.floor(limitMs / pieceMs)));
+    }
+    return pieces;
+  }
+
+  // Whether Rapier reported a contact of this dot (with the Ball, a dot or a
+  // wall) that has not ended yet.
+  private touchingSomething(index: number) {
+    const collider = this.particleColliders[index];
+    return collider ? (this.contactCounts.get(collider.handle) ?? 0) > 0 : false;
   }
 
   // Only a released ball steers: the pointer sets the velocity while pressed.
@@ -1636,11 +1972,36 @@ export class DotpingPhysicsWorld {
     );
   }
 
+  // `Swerve`: a released spinning Ball curves to the side it spins toward.
+  // Only the direction changes (see `ballSwerve.ts`).
+  private applyBallSwerve(dt: number) {
+    if (!this.settings.ballSwerve || !this.controlBallPresent || this.pointerActive) {
+      return;
+    }
+    const angvel = this.controlBall.angvel();
+    if (angvel === 0) {
+      return;
+    }
+    this.controlBall.setLinvel(
+      swerveVelocity(
+        this.controlBall.linvel(),
+        angvel,
+        swerveRateFromStrength(this.settings.ballSwerveStrength),
+        dt,
+      ),
+      true,
+    );
+  }
+
   // `ballWalked`: the Ball's wall hits come from the walk (`?bc=impact`).
   private collectImpacts(ballWalked = false) {
     const impacts: ImpactEvent[] = [];
     this.eventQueue.drainCollisionEvents(
       (handleA: number, handleB: number, started: boolean) => {
+        // Open contacts per collider, for how Gravity is applied.
+        const change = started ? 1 : -1;
+        this.contactCounts.set(handleA, Math.max((this.contactCounts.get(handleA) ?? 0) + change, 0));
+        this.contactCounts.set(handleB, Math.max((this.contactCounts.get(handleB) ?? 0) + change, 0));
         if (!started) {
           return;
         }
@@ -1657,8 +2018,8 @@ export class DotpingPhysicsWorld {
         }
 
         const energy = this.impactEnergy(handleA, handleB);
-        if (energy > 12) {
-          impacts.push({ kind, energy });
+        if (energy > IMPACT_ENERGY_MIN) {
+          impacts.push({ kind, energy, pan: this.impactPanOf(handleA, roleA, handleB, roleB) });
         }
       },
     );
@@ -1690,9 +2051,9 @@ export class DotpingPhysicsWorld {
     return null;
   }
 
-  // Restitution values for the `single` layout; see `contactMaterials.ts`.
+  // Restitution values for one collider per body; see `contactMaterials.ts`.
   private material() {
-    return contactMaterial(this.settings.contactRestitution, this.settings.wallRestitution);
+    return contactMaterial(this.settings.contactRestitution, this.settings.wallRestitution, this.settings.wallFriction);
   }
 
   private particleCollisionFilter() {
@@ -1703,6 +2064,15 @@ export class DotpingPhysicsWorld {
       default:
         return GROUP_CONTROL;
     }
+  }
+
+  // A wall hit sounds where the moving body is (a wall body's own position
+  // says nothing about the place); a hit between two bodies midway.
+  private impactPanOf(handleA: number, roleA: BodyRole, handleB: number, roleB: BodyRole) {
+    const xA = isWallRole(roleA) ? null : this.world.getCollider(handleA).parent()?.translation().x;
+    const xB = isWallRole(roleB) ? null : this.world.getCollider(handleB).parent()?.translation().x;
+    const x = xA != null && xB != null ? (xA + xB) * 0.5 : xA ?? xB;
+    return x == null ? 0 : impactPan(x, this.widthValue);
   }
 
   private impactEnergy(handleA: number, handleB: number) {
@@ -1756,72 +2126,33 @@ export class DotpingPhysicsWorld {
       'setLinearDamping',
       this.settings.controlBallLinearDamping,
     );
+    callIfFunction(this.controlBall, 'setAngularDamping', this.settings.ballSpinDamping);
 
-    if (this.settings.colliderLayout === 'single') {
-      const material = this.material();
-      callIfFunction(this.controlContactCollider, 'setRestitution', material.contactRestitution);
-      callIfFunction(this.controlContactCollider, 'setFriction', this.settings.controlBallFriction);
-      callIfFunction(
-        this.controlContactCollider,
-        'setDensity',
-        this.settings.controlBallMass /
-          Math.max(Math.PI * this.settings.controlBallRadius * this.settings.controlBallRadius, 1),
-      );
-
-      for (const wallCollider of this.wallColliders) {
-        callIfFunction(wallCollider, 'setRestitution', material.wallRestitution);
-      }
-
-      for (const particle of this.particles) {
-        callIfFunction(particle, 'setLinearDamping', this.settings.particleLinearDamping);
-      }
-
-      const particleDensity =
-        this.settings.particleMass /
-        Math.max(Math.PI * this.settings.particleRadius * this.settings.particleRadius, 1);
-      for (const collider of this.particleContactColliders) {
-        callIfFunction(collider, 'setRestitution', material.contactRestitution);
-        callIfFunction(collider, 'setFriction', this.settings.particleFriction);
-        callIfFunction(collider, 'setDensity', particleDensity);
-      }
-      return;
-    }
-
+    const material = this.material();
+    callIfFunction(this.controlCollider, 'setRestitution', material.contactRestitution);
+    callIfFunction(this.controlCollider, 'setFriction', this.settings.controlBallFriction);
     callIfFunction(
-      this.controlWallCollider,
-      'setRestitution',
-      this.settings.wallRestitution,
-    );
-    callIfFunction(
-      this.controlContactCollider,
-      'setRestitution',
-      this.settings.contactRestitution,
-    );
-    callIfFunction(this.controlContactCollider, 'setFriction', this.settings.controlBallFriction);
-    callIfFunction(
-      this.controlContactCollider,
+      this.controlCollider,
       'setDensity',
       this.settings.controlBallMass /
         Math.max(Math.PI * this.settings.controlBallRadius * this.settings.controlBallRadius, 1),
     );
 
     for (const wallCollider of this.wallColliders) {
-      callIfFunction(wallCollider, 'setRestitution', this.settings.wallRestitution);
+      callIfFunction(wallCollider, 'setRestitution', material.wallRestitution);
+      callIfFunction(wallCollider, 'setFriction', material.wallFriction);
     }
 
     for (const particle of this.particles) {
       callIfFunction(particle, 'setLinearDamping', this.settings.particleLinearDamping);
+      callIfFunction(particle, 'setAngularDamping', this.settings.particleSpinDamping);
     }
 
     const particleDensity =
       this.settings.particleMass /
       Math.max(Math.PI * this.settings.particleRadius * this.settings.particleRadius, 1);
-    for (const collider of this.particleWallColliders) {
-      callIfFunction(collider, 'setRestitution', this.settings.wallRestitution);
-    }
-
-    for (const collider of this.particleContactColliders) {
-      callIfFunction(collider, 'setRestitution', this.settings.contactRestitution);
+    for (const collider of this.particleColliders) {
+      callIfFunction(collider, 'setRestitution', material.contactRestitution);
       callIfFunction(collider, 'setFriction', this.settings.particleFriction);
       callIfFunction(collider, 'setDensity', particleDensity);
     }
@@ -1846,6 +2177,62 @@ function bodyState(body: any): BodyState {
   return { x: pos.x, y: pos.y, vx: vel.x, vy: vel.y, angle: body.rotation(), angvel: body.angvel() };
 }
 
+// A body found past a wall is put back and bounced with `Wall Bounce`, and
+// gripped with `Wall friction` (see `wallFriction.ts`). `nextX`, `nextY`:
+// where it is put; an axis that moved is the wall it was past.
+function containedBounce(
+  position: { x: number; y: number },
+  velocity: { x: number; y: number },
+  angvel: number,
+  nextX: number,
+  nextY: number,
+  radius: number,
+  bounce: number,
+  grip: number,
+) {
+  let vx = velocity.x;
+  let vy = velocity.y;
+  let spin = angvel;
+  if (nextX !== position.x) {
+    const before = vx;
+    const nx = position.x < nextX ? 1 : -1;
+    vx = nx * Math.abs(vx) * bounce;
+    const after = wallFrictionBounce(vx, vy, spin, radius, nx, 0, Math.abs(vx - before), grip);
+    vy = after.vy;
+    spin = after.angvel;
+  }
+  if (nextY !== position.y) {
+    const before = vy;
+    const ny = position.y < nextY ? 1 : -1;
+    vy = ny * Math.abs(vy) * bounce;
+    const after = wallFrictionBounce(vx, vy, spin, radius, 0, ny, Math.abs(vy - before), grip);
+    vx = after.vx;
+    spin = after.angvel;
+  }
+  return { vx, vy, angvel: spin };
+}
+
+// Adds a pull of (ax, ay) for dt, but no faster toward where it pulls than
+// `maxSpeed`: the cap acts only along the pull, so motion across it (round
+// the Ball) is never braked or sped up, as with a real central force.
+export function pullWithinCap(
+  velocity: { x: number; y: number },
+  ax: number,
+  ay: number,
+  dt: number,
+  maxSpeed: number,
+) {
+  const pull = Math.hypot(ax, ay);
+  if (pull <= 0) {
+    return { x: velocity.x, y: velocity.y };
+  }
+  const ux = ax / pull;
+  const uy = ay / pull;
+  const along = velocity.x * ux + velocity.y * uy;
+  const add = Math.min(pull * dt, Math.max(maxSpeed - along, 0));
+  return { x: velocity.x + ux * add, y: velocity.y + uy * add };
+}
+
 function limitVelocity(velocity: { x: number; y: number }, maxSpeed: number) {
   const speed = Math.hypot(velocity.x, velocity.y);
   if (speed <= maxSpeed || speed <= 0.001) {
@@ -1866,7 +2253,6 @@ function needsWorldRebuild(previous: DotpingSettings, next: DotpingSettings) {
     previous.controlBallRadius !== next.controlBallRadius ||
     previous.controlBallMass !== next.controlBallMass ||
     previous.rapierLengthUnit !== next.rapierLengthUnit ||
-    previous.colliderLayout !== next.colliderLayout ||
     previous.overlapEngine !== next.overlapEngine ||
     previous.physicalEntryMode !== next.physicalEntryMode
   );

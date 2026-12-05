@@ -1,18 +1,11 @@
 import { AudioEngine } from '../audio/audioEngine';
+import { spinSoundDebugLines, spinSoundTuning } from '../audio/spinSound';
 import {
-  ATTACK_TEST_OPTIONS,
-  DEFAULT_ATTACK_TEST_MODE,
-  DEFAULT_LOOKAHEAD_MS,
-  DEFAULT_STEAL_FADE_MS,
-  DEFAULT_TRIGGER_TEST_MODE,
-  LOOKAHEAD_OPTIONS,
-  STEAL_FADE_OPTIONS,
-  TRIGGER_TEST_OPTIONS,
-  type AttackTestMode,
-  type LookaheadMs,
-  type StealFadeMs,
-  type TriggerTestMode,
-} from '../audio/triggerTiming';
+  DEFAULT_AUDIO_OUTPUT,
+  loadAudioOutput,
+  saveAudioOutput,
+  type AudioOutput,
+} from '../audio/stereoOutput';
 import { PixiRenderer } from '../render/pixiRenderer';
 import {
   DotpingPhysicsWorld,
@@ -37,6 +30,7 @@ import {
   type PresetSnapshotSlots,
   type UserPreset,
 } from '../sim/presets';
+import { impactPan } from '../sim/impactPan';
 import { DEFAULT_PRESET_START, type PresetStart } from '../sim/presetStart';
 import { planPresetImport } from '../sim/presetImport';
 import {
@@ -56,19 +50,10 @@ import {
 } from '../sim/viewScale';
 import {
   DEFAULT_SETTINGS,
-  type AudioWaveform,
-  type BallPalette,
-  type CollisionMode,
-  type ControlBallMode,
-  type DotCombiMode,
   type DotpingSettings,
-  type GravityMode,
-  FX_RANGES,
-  type BodyShape,
-  type ShapeTurn,
-  type ParticleGlowMode,
-  type ParticlePalette,
 } from '../sim/settings';
+import { BallPointers } from './ballPointers';
+import { applyRendererSettings } from './rendererSettings';
 import {
   ControlRegistry,
   type ControlDefinition,
@@ -76,11 +61,8 @@ import {
 } from './controlRegistry';
 import {
   attachPickButton,
-  createEffectToggleRow,
   createPinButton,
   createSettingsGroup,
-  createSettingsSection,
-  createSettingsSubgroup,
   createSettingsTabs,
   createTextSelect,
 } from './controls';
@@ -91,6 +73,8 @@ import {
   PERF_HISTORY_LIMIT,
   DebugCopyFeedback,
   copyDebugText,
+  frameLoopErrorLines,
+  withFrameLoopError,
   createAudioDebugLines,
   createPerfDebugLines,
   createPhysicsDebugLines as createPhysicsDebugTextLines,
@@ -157,13 +141,16 @@ import {
   workingStateAllowed,
   type WorkingState,
 } from './workingState';
-import {
-  actionControl,
-  rangeSetting,
-  selectSetting,
-  toggleSetting,
-} from './settingControls';
-import { settingsFromUrl } from './urlSettings';
+import { settingsFromUrl, skinFromUrlParams } from './urlSettings';
+import type { CardContext } from './cards/cardContext';
+import { buildAudioCard } from './cards/audioCard';
+import { buildBallCard } from './cards/ballCard';
+import { buildInteractionCard } from './cards/interactionCard';
+import { gravityCoreRadius, gravityShape } from '../sim/gravityCore';
+import { buildModeCard } from './cards/modeCard';
+import { buildParticlesCard } from './cards/particlesCard';
+import { buildSpinCard } from './cards/spinCard';
+import { buildUtilityCard } from './cards/utilityCard';
 import {
   FrontPresetBar,
   loadFrontPresetBarVisible,
@@ -172,40 +159,6 @@ import {
   stepPresetValue,
   type PresetStep,
 } from './frontPresetBar';
-import {
-  AUDIO_UI_MAX,
-  DAMPING_UI_MAX,
-  LOG_UI_MAX,
-  PARTICLE_GLOW_VIVIDNESS_MAX,
-  WEIGHT_UI_MAX,
-  audioDurationFromSlider,
-  audioFrequencyFromSlider,
-  audioSpreadFromSlider,
-  brightnessResponseFromSlider,
-  controlBallSizeFromSlider,
-  dampingFromSlider,
-  formatAudioDuration,
-  formatAudioFrequency,
-  formatAudioSpread,
-  formatBrightnessResponse,
-  formatControlBallSize,
-  formatDamping,
-  formatGravityStrength,
-  formatVividness,
-  formatWeight,
-  gravityStrengthFromSlider,
-  particleWeightFromSlider,
-  sliderFromAudioDuration,
-  sliderFromAudioFrequency,
-  sliderFromAudioSpread,
-  sliderFromBrightnessResponse,
-  sliderFromControlBallSize,
-  sliderFromDamping,
-  sliderFromGravityStrength,
-  sliderFromParticleWeight,
-  sliderFromWeight,
-  weightFromSlider,
-} from './settingScales';
 import {
   SETTINGS_TABS,
   loadSettingsTab,
@@ -217,15 +170,7 @@ import {
 
 type RapierModule = any;
 
-type PointerState = {
-  active: boolean;
-  pointerId: number | null;
-  x: number;
-  y: number;
-};
-
 type PinnableGroupId = Exclude<PresetPinnedGroup, null>;
-type AudioPanelId = 'ball' | 'particle';
 
 type PinnableSettingsGroup = {
   id: PinnableGroupId;
@@ -241,17 +186,12 @@ type PickButton = {
 };
 
 const DEBUG_AVERAGE_ALPHA = 0.08;
-const PARTICLE_RADIUS_MAX = 100;
-const PARTICLE_RIM_WIDTH_MIN = 5;
-const PARTICLE_RIM_WIDTH_MAX = 100;
+// The phone layout; the same width as the `@media` rules in style.css.
+const PHONE_LAYOUT_QUERY = '(max-width: 760px)';
 export class DotpingApp {
   private readonly audio = new AudioEngine();
-  private readonly pointer: PointerState = {
-    active: false,
-    pointerId: null,
-    x: 0,
-    y: 0,
-  };
+  // The holding finger and a second one (`Spin by hand`); set in `start`.
+  private pointers: BallPointers | null = null;
 
   private renderer: PixiRenderer | null = null;
   private physics: DotpingPhysicsWorld | null = null;
@@ -269,7 +209,6 @@ export class DotpingApp {
     preStepMs: 0,
     postStepMs: 0,
     lengthUnit: DEFAULT_SETTINGS.rapierLengthUnit,
-    colliderLayout: DEFAULT_SETTINGS.colliderLayout,
     colliderCount: 0,
   };
   private readonly frameProfiler = new FrameProfiler();
@@ -279,6 +218,7 @@ export class DotpingApp {
   // `?bench=F09` under `?dbg=perf`: the factory preset being measured.
   private factoryBench: { label: string; value: string } | null = null;
   private lastDebugText = '';
+  private frameLoopPaused = false;
   // Perf profile: one line per closed perf window, for Copy Debug.
   private readonly perfHistory: string[] = [];
   private debugEl: HTMLDivElement | null = null;
@@ -291,6 +231,7 @@ export class DotpingApp {
   private settingsButton: HTMLButtonElement | null = null;
   private viewScaleButton: HTMLButtonElement | null = null;
   private viewScaleMode: ViewScaleMode = 'fit';
+  private audioOutput: AudioOutput = DEFAULT_AUDIO_OUTPUT;
   private designViewport: Viewport = DEFAULT_DESIGN_VIEWPORT;
   // How the current work begins. Applying a preset sets it; the Start block
   // edits it; Save, Restart, Reset, exports and the work in progress read it.
@@ -308,7 +249,6 @@ export class DotpingApp {
   private lastAppliedPresetValue: string | null = null;
   private activePresetSnapshot: PresetSettings | null = null;
   private debugProfile: DebugProfile = DEFAULT_DEBUG_PROFILE;
-  private activeAudioPanel: AudioPanelId = 'ball';
   private readonly particleSizeValueEls = new Set<HTMLSpanElement>();
   private readonly controls = new ControlRegistry();
   private cardPicks: PickButton[] = [];
@@ -342,10 +282,6 @@ export class DotpingApp {
   private settingsCards = new Map<SettingsCardId, HTMLElement>();
   private settingsTabs: ReturnType<typeof createSettingsTabs<SettingsTabId>> | null = null;
   private activeSettingsTab: SettingsTabId = 'my';
-  private triggerTestMode: TriggerTestMode = DEFAULT_TRIGGER_TEST_MODE;
-  private stealFadeMs: StealFadeMs = DEFAULT_STEAL_FADE_MS;
-  private attackTestMode: AttackTestMode = DEFAULT_ATTACK_TEST_MODE;
-  private lookaheadMs: LookaheadMs = DEFAULT_LOOKAHEAD_MS;
   private workingStateSaver: WorkingStateSaver | null = null;
   private workingStateSaveTimer = 0;
   private fileBackup: FileBackup | null = null;
@@ -369,6 +305,9 @@ export class DotpingApp {
         ...settings
       } = restored.settings;
       this.settings = { ...this.settings, ...settings };
+      // The skins (`Skin`, its colours, `Gloss`, on the Ball and Particles
+      // cards) are saved with the work; a skin switch in the URL still wins.
+      this.settings = { ...this.settings, ...skinFromUrlParams(new URLSearchParams(window.location.search)) };
       this.designViewport = restored.designViewport;
     }
     this.debugProfile = debugProfileFromLocation(window.location.search);
@@ -376,24 +315,17 @@ export class DotpingApp {
     this.userPresets = loadUserPresets();
     this.frontPresetBarVisible = loadFrontPresetBarVisible();
     this.viewScaleMode = loadViewScaleMode();
+    this.audioOutput = loadAudioOutput();
+    this.audio.setOutput(this.audioOutput);
     this.renderer = new PixiRenderer(
       this.root,
-      this.settings.particleRenderer,
       this.settings.rayDrawing,
       this.settings.canvasAntialias,
     );
     await this.renderer.init();
     this.view = this.computeView();
     this.renderer.setViewScale(this.view.scale);
-    this.renderer.setParticlePalette(this.settings.particlePalette);
-    this.renderer.setParticleRimWidth(this.settings.particleRimWidth);
-    this.renderer.setParticleBrightnessResponse(this.settings.particleBrightnessResponse);
-    this.renderer.setParticleGlowMode(this.settings.particleGlowMode);
-    this.renderer.setParticleGlowVividness(this.settings.particleGlowVividness);
-    this.renderer.setParticleLeaderVisible(this.shouldShowParticleLeader());
-    this.renderer.setBallPalette(this.settings.controlBallPalette);
-    this.renderer.setBallRimEnabled(this.settings.controlBallRimEnabled);
-    this.applyMotionFx();
+    applyRendererSettings(this.renderer, this.settings, this.shouldShowParticleLeader());
 
     this.physics = new DotpingPhysicsWorld(
       this.rapier,
@@ -432,6 +364,14 @@ export class DotpingApp {
       this.applySelectedPreset(factoryBench.value);
       this.factoryBench = factoryBench;
       this.benchStartedAt = performance.now();
+    }
+    // Presets carry the skins (2026-12-06), so the URL's skin switches are
+    // laid over a bench again: the cost check runs the same bench with and
+    // without a skin.
+    const urlSkin = skinFromUrlParams(new URLSearchParams(window.location.search));
+    if ((benchId || factoryBench) && Object.keys(urlSkin).length > 0) {
+      this.updateSettings(urlSkin, false, false);
+      this.syncUiFromSettings();
     }
 
     if (restored) {
@@ -476,7 +416,8 @@ export class DotpingApp {
       && restored.presetValue !== 'custom'
       && presetSettingsForValue(restored.presetValue, this.userPresets)
     ) {
-      // Rebuilt in the app's own key order, which the Modified comparison needs.
+      // Rebuilt like a freshly applied preset: unknown My Panel rows and
+      // snapshot fields that are no longer stored are dropped.
       const { pinnedGroup, myPanelItems, snapshots, snapPinned, ...snapshot } = restored.snapshot;
       this.activePresetValue = restored.presetValue;
       // Unknown rows are skipped here too, as they are in the shown list.
@@ -545,6 +486,8 @@ export class DotpingApp {
     }, FILE_BACKUP_INTERVAL_MS);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
+        // No frames run while hidden; the spin sound would hold its tone.
+        this.audio.stopSpin();
         this.flushWorkingState();
         void this.fileBackup?.tick();
       }
@@ -605,7 +548,7 @@ export class DotpingApp {
       const deltaSeconds = Math.min((time - this.lastTime) / 1000, MAX_FRAME_SECONDS);
       this.lastTime = time;
 
-      physics.setPointer(this.pointer.active, this.pointer.x, this.pointer.y);
+      this.pointers?.feed(physics);
 
       let impacts: ImpactEvent[] = [];
       const fixedSteps = this.stepClock.advance(deltaSeconds);
@@ -625,11 +568,22 @@ export class DotpingApp {
       }
       this.fixedStepsLastFrame = fixedSteps;
 
-      // Particle angles are read only while the particles draw their spin.
-      physics.readParticleAngles = this.settings.particleShapeTurn === 'spin';
+      // Particle angles are read only while the particles draw their spin
+      // (a marble skin always turns with the dot).
+      physics.readParticleAngles = this.settings.particleShapeTurn === 'spin' || this.settings.particleSkin !== 'off';
       const snapshot = measurePhase(profiler, 'snapshot', () => physics.snapshot());
       measurePhase(profiler, 'build', () => renderer.render(snapshot));
-      measurePhase(profiler, 'audio', () => this.audio.playImpacts(impacts));
+      measurePhase(profiler, 'audio', () => {
+        this.audio.playImpacts(impacts);
+        // The spin sound follows the spin read inside the physics step (a
+        // direct Rapier read can trap on iPad WebKit), and in stereo the
+        // Ball's place in this frame's snapshot.
+        this.audio.playSpin(
+          physics.overlayBallSpin,
+          spinSoundTuning(this.settings),
+          impactPan(snapshot.controlBall.x, snapshot.width),
+        );
+      });
       this.updateSoundUnlockButton(time);
       if (profiler) {
         profiler.record('tick', performance.now() - tickStartedAt);
@@ -651,6 +605,11 @@ export class DotpingApp {
     this.stepClock.reset();
     this.lastTime = performance.now();
     this.frameProfiler.reset();
+    if (this.frameLoopPaused) {
+      // The paused text goes; the next frame writes the overlay afresh.
+      this.frameLoopPaused = false;
+      this.lastDebugText = '';
+    }
     this.frameHandle = requestAnimationFrame(this.tick);
   }
 
@@ -659,20 +618,32 @@ export class DotpingApp {
     this.stepClock.reset();
     this.fixedStepsLastFrame = 0;
     this.setPresetStatus('Scene paused - press Reset');
+    this.frameLoopPaused = true;
+    this.audio.stopSpin();
+    this.showFrameLoopError(error);
+  }
+
+  // The overlay keeps its last text, with the error under the build lines.
+  // Nothing here asks the physics world or Rapier: after a WebAssembly trap
+  // they may throw again. Copy Debug takes the same text; Reset clears it.
+  private showFrameLoopError(error: unknown) {
+    try {
+      const lastText = this.lastDebugText || this.withBuildLine(['dotping_debug']).join('\n');
+      this.lastDebugText = withFrameLoopError(lastText, frameLoopErrorLines(error, performance.now() / 1000));
+    } catch {
+      this.lastDebugText = withFrameLoopError('dotping_debug', frameLoopErrorLines(error, performance.now() / 1000));
+    }
+    if (this.debugEl && this.settings.debug) {
+      this.debugEl.textContent = this.lastDebugText;
+    }
   }
 
   // `applyStart` is off only for perf benches, which keep the plain fresh
   // build so every run is measured from the same kind of layout.
   private resetScene(applyStart = true) {
-    const pointerId = this.pointer.pointerId;
-    if (pointerId !== null && this.renderer?.canvas.hasPointerCapture(pointerId)) {
-      this.renderer.canvas.releasePointerCapture(pointerId);
-    }
-    this.pointer.active = false;
-    this.pointer.pointerId = null;
     const physics = this.requirePhysics();
     physics.reset();
-    physics.setPointer(false, this.pointer.x, this.pointer.y);
+    this.pointers?.releaseAll(physics);
     if (applyStart) {
       this.applyPresetStart();
     }
@@ -737,712 +708,50 @@ export class DotpingApp {
 
     const presetGroup = this.createPresetControls();
 
-    const el = (definition: ControlDefinition) => this.defineControl(definition);
-    const flashTitle = 'Arrange particles around the ball';
-    const nameTitle = 'Arrange particles into the current preset name';
-
-    const modeModel = el(selectSetting<CollisionMode>({
-      id: 'mode.model',
-      card: 'mode',
-      label: 'Particle Model',
-      panelLabel: 'Particle Model',
-      options: [
-        ['independence-overlapping', 'Independent overlap'],
-        ['collision-physical', 'Physical collision'],
-      ],
-      read: () => this.settings.collisionMode,
-      onChange: (value) => this.updateSettings({ collisionMode: value as CollisionMode }),
-    }));
-    const modeLinking = el(selectSetting<DotCombiMode>({
-      id: 'mode.linking',
-      card: 'mode',
-      label: 'Particle linking',
-      panelLabel: 'Particle linking',
-      options: [
-        ['off', 'Off'],
-        ['velocity', 'Velocity'],
-      ],
-      read: () => this.settings.dotCombiMode,
-      onChange: (value) => this.updateSettings({ dotCombiMode: value as DotCombiMode }),
-    }));
-    const modeLeader = el(toggleSetting({
-      id: 'mode.leader',
-      card: 'mode',
-      label: 'No.1',
-      panelLabel: 'No.1',
-      primaryClassName: 'hud__link-leader',
-      read: () => this.settings.particleLeaderVisible,
-      enabled: () => this.settings.dotCombiMode === 'velocity',
-      onChange: (checked) => this.updateSettings({ particleLeaderVisible: checked }, false),
-    }));
-    const modeRandom = el(actionControl({
-      id: 'mode.random',
-      card: 'mode',
-      label: 'Random',
-      panelLabel: 'Random',
-      title: 'Scatter particles to random starting positions',
-      primaryClassName: 'hud__link-random',
-      onClick: () => this.requirePhysics().arrangeRandomParticles(),
-    }));
-    const modeFlash = el(actionControl({
-      id: 'mode.flash',
-      card: 'mode',
-      label: 'Flash',
-      panelLabel: 'Flash',
-      title: flashTitle,
-      primaryClassName: 'hud__link-flash',
-      onClick: () => this.requirePhysics().arrangeFlashParticles(),
-    }));
-    const modeName = el(actionControl({
-      id: 'mode.name',
-      card: 'mode',
-      label: 'Name',
-      panelLabel: 'Name',
-      title: nameTitle,
-      primaryClassName: 'hud__link-name',
-      onClick: () => {
-        this.arrangePresetNameParticles();
-      },
-    }));
-
-    const linkOptions = document.createElement('div');
-    linkOptions.className = 'hud__link-options';
-    linkOptions.append(modeLeader, modeRandom, modeFlash, modeName);
-
-    const modeGravity = el(selectSetting<GravityMode>({
-      id: 'mode.gravity',
-      card: 'mode',
-      label: 'Gravity',
-      panelLabel: 'Gravity',
-      options: [
-        ['none', 'Zero-G'],
-        ['gravity', 'Gravity'],
-        ['antigravity', 'Anti-gravity'],
-      ],
-      read: () => this.settings.gravityMode,
-      onChange: (value) => this.updateSettings({ gravityMode: value as GravityMode }),
-    }));
-    const modeGravityStrength = el(rangeSetting({
-      id: 'mode.gravityStrength',
-      card: 'mode',
-      label: 'Gravity strength',
-      panelLabel: 'Gravity strength',
-      min: 0,
-      max: LOG_UI_MAX,
-      step: 1,
-      slider: () => sliderFromGravityStrength(this.settings.gravityStrength),
-      format: () => formatGravityStrength(this.settings.gravityStrength),
-      onInput: (value) => this.updateSettings({ gravityStrength: gravityStrengthFromSlider(value) }),
-    }));
-
-    const ballMode = el(selectSetting<ControlBallMode>({
-      id: 'ball.mode',
-      card: 'ball',
-      label: 'Ball mode',
-      panelLabel: 'Ball mode',
-      options: [
-        ['persistent', 'Persistent'],
-        ['touch', 'Touch'],
-      ],
-      read: () => this.settings.controlBallMode,
-      onChange: (value) => this.updateSettings({ controlBallMode: value as ControlBallMode }),
-    }));
-    const ballSize = el(rangeSetting({
-      id: 'ball.size',
-      card: 'ball',
-      label: 'Size',
-      panelLabel: 'Ball size',
-      min: 0,
-      max: AUDIO_UI_MAX,
-      step: 1,
-      slider: () => sliderFromControlBallSize(this.settings.controlBallRadius),
-      format: () => formatControlBallSize(this.settings.controlBallRadius),
-      onInput: (value) => this.updateSettings({ controlBallRadius: controlBallSizeFromSlider(value) }),
-    }));
-    const ballWeight = el(rangeSetting({
-      id: 'ball.weight',
-      card: 'ball',
-      label: 'Weight',
-      panelLabel: 'Ball weight',
-      min: 0,
-      max: WEIGHT_UI_MAX,
-      step: 1,
-      slider: () => sliderFromWeight(this.settings.controlBallMass),
-      format: () => formatWeight(this.settings.controlBallMass),
-      onInput: (value) => this.updateSettings({ controlBallMass: weightFromSlider(value) }),
-    }));
-    const ballDamping = el(rangeSetting({
-      id: 'ball.damping',
-      card: 'ball',
-      label: 'Damping',
-      panelLabel: 'Ball damping',
-      min: 0,
-      max: DAMPING_UI_MAX,
-      step: 1,
-      slider: () => sliderFromDamping(this.settings.controlBallLinearDamping),
-      format: () => formatDamping(this.settings.controlBallLinearDamping),
-      onInput: (value) => this.updateSettings({ controlBallLinearDamping: dampingFromSlider(value) }),
-    }));
-    const ballWeave = el(toggleSetting({
-      id: 'ball.weave',
-      card: 'ball',
-      label: 'Weave',
-      panelLabel: 'Ball weave',
-      read: () => this.settings.ballWeave,
-      onChange: (checked) => this.updateSettings({ ballWeave: checked }),
-    }));
-    const ballWeaveAgility = el(rangeSetting({
-      id: 'ball.weave-agility',
-      card: 'ball',
-      label: 'Agility',
-      panelLabel: 'Ball weave agility',
-      min: 0,
-      max: 100,
-      step: 1,
-      slider: () => this.settings.ballWeaveAgility,
-      format: () => `${Math.round(this.settings.ballWeaveAgility)}`,
-      onInput: (value) => this.updateSettings({ ballWeaveAgility: value }),
-      enabled: () => this.settings.ballWeave,
-    }));
-    const ballWeaveSight = el(rangeSetting({
-      id: 'ball.weave-sight',
-      card: 'ball',
-      label: 'Sight',
-      panelLabel: 'Ball weave sight',
-      min: 0,
-      max: 100,
-      step: 1,
-      slider: () => this.settings.ballWeaveSight,
-      format: () => `${Math.round(this.settings.ballWeaveSight)}`,
-      onInput: (value) => this.updateSettings({ ballWeaveSight: value }),
-      enabled: () => this.settings.ballWeave,
-    }));
-    const ballWeaveWalls = el(toggleSetting({
-      id: 'ball.weave-walls',
-      card: 'ball',
-      label: 'Walls',
-      panelLabel: 'Ball weave walls',
-      read: () => this.settings.ballWeaveWalls,
-      onChange: (checked) => this.updateSettings({ ballWeaveWalls: checked }),
-      enabled: () => this.settings.ballWeave,
-    }));
-    const ballColor = el(selectSetting<BallPalette>({
-      id: 'ball.color',
-      card: 'ball',
-      label: 'Color',
-      panelLabel: 'Ball color',
-      options: [
-        ['black', 'Black'],
-        ['blue', 'Blue'],
-        ['green', 'Green'],
-        ['yellow', 'Yellow'],
-        ['red', 'Red'],
-        ['pink', 'Pink'],
-        ['orange', 'Orange'],
-        ['white', 'White'],
-      ],
-      read: () => this.settings.controlBallPalette,
-      onChange: (value) => this.updateSettings({ controlBallPalette: value as BallPalette }, false),
-    }));
-    const ballRim = el(toggleSetting({
-      id: 'ball.rim',
-      card: 'ball',
-      label: 'Rim',
-      panelLabel: 'Ball rim',
-      read: () => this.settings.controlBallRimEnabled,
-      onChange: (checked) => this.updateSettings({ controlBallRimEnabled: checked }, false),
-    }));
-
-    const particleCount = el(selectSetting<number>({
-      id: 'particles.count',
-      card: 'particles',
-      label: 'Count',
-      panelLabel: 'Particle count',
-      options: [0, 1, 3, 10, 30, 100, 200, 500, 1000, 2000, 5000, 10000].map(
-        (count): [number, string] => [count, `${count}`],
-      ),
-      read: () => this.settings.particleCount,
-      onChange: (value) => this.updateSettings({ particleCount: Number(value) }),
-    }));
-    const particleSize = el(rangeSetting({
-      id: 'particles.size',
-      card: 'particles',
-      label: 'Size',
-      panelLabel: 'Particle size',
-      min: 2,
-      max: PARTICLE_RADIUS_MAX,
-      step: 1,
-      slider: () => this.settings.particleRadius,
-      format: () => `${this.settings.particleRadius}`,
-      onInput: (value) => this.updateSettings({ particleRadius: value }),
-      decorate: (control) => {
-        this.particleSizeValueEls.add(control.value);
-        this.syncParticleLoadValue();
-        return () => this.particleSizeValueEls.delete(control.value);
-      },
-    }));
-    const particleWeight = el(rangeSetting({
-      id: 'particles.weight',
-      card: 'particles',
-      label: 'Weight',
-      panelLabel: 'Particle weight',
-      min: 0,
-      max: LOG_UI_MAX,
-      step: 1,
-      slider: () => sliderFromParticleWeight(this.settings.particleMass),
-      format: () => formatWeight(this.settings.particleMass),
-      onInput: (value) => this.updateSettings({ particleMass: particleWeightFromSlider(value) }),
-    }));
-    const particleDamping = el(rangeSetting({
-      id: 'particles.damping',
-      card: 'particles',
-      label: 'Damping',
-      panelLabel: 'Particle damping',
-      min: 0,
-      max: DAMPING_UI_MAX,
-      step: 1,
-      slider: () => sliderFromDamping(this.settings.particleLinearDamping),
-      format: () => formatDamping(this.settings.particleLinearDamping),
-      onInput: (value) => this.updateSettings({ particleLinearDamping: dampingFromSlider(value) }),
-    }));
-    const particleColor = el(selectSetting<ParticlePalette>({
-      id: 'particles.color',
-      card: 'particles',
-      label: 'Color',
-      panelLabel: 'Particle color',
-      options: [
-        ['blue', 'Blue'],
-        ['green', 'Green'],
-        ['yellow', 'Yellow'],
-        ['red', 'Red'],
-        ['pink', 'Pink'],
-        ['orange', 'Orange'],
-        ['white', 'White'],
-        ['pastel', 'Pastel'],
-        ['colorful', 'Colorful'],
-      ],
-      read: () => this.settings.particlePalette,
-      onChange: (value) => this.updateSettings({ particlePalette: value as ParticlePalette }, false),
-    }));
-    const particleRimWidth = el(rangeSetting({
-      id: 'particles.rim',
-      card: 'particles',
-      label: 'Rim %',
-      panelLabel: 'Particle rim %',
-      min: PARTICLE_RIM_WIDTH_MIN,
-      max: PARTICLE_RIM_WIDTH_MAX,
-      step: 5,
-      slider: () => this.settings.particleRimWidth,
-      format: () => `${this.settings.particleRimWidth}%`,
-      onInput: (value) => this.updateSettings({ particleRimWidth: value }, false),
-    }));
-    const particleGlow = el(selectSetting<ParticleGlowMode>({
-      id: 'particles.glow',
-      card: 'particles',
-      label: 'Glow',
-      panelLabel: 'Glow',
-      options: [
-        ['gold', 'Gold'],
-        ['white', 'White'],
-        ['cyan', 'Cyan'],
-        ['pink', 'Pink'],
-        ['red', 'Red'],
-        ['green', 'Green'],
-        ['rainbow', 'Rainbow'],
-      ],
-      read: () => this.settings.particleGlowMode,
-      onChange: (value) => this.updateSettings({ particleGlowMode: value as ParticleGlowMode }, false),
-    }));
-    const particleBrightness = el(rangeSetting({
-      id: 'particles.bright',
-      card: 'particles',
-      label: 'Bright',
-      panelLabel: 'Bright',
-      min: 0,
-      max: AUDIO_UI_MAX,
-      step: 1,
-      slider: () => sliderFromBrightnessResponse(this.settings.particleBrightnessResponse),
-      format: () => formatBrightnessResponse(this.settings.particleBrightnessResponse),
-      onInput: (value) => this.updateSettings({
-        particleBrightnessResponse: brightnessResponseFromSlider(value),
-      }, false),
-    }));
-    const particleVivid = el(rangeSetting({
-      id: 'particles.vivid',
-      card: 'particles',
-      label: 'Vivid',
-      panelLabel: 'Vivid',
-      min: 0,
-      max: PARTICLE_GLOW_VIVIDNESS_MAX,
-      step: 0.05,
-      slider: () => this.settings.particleGlowVividness,
-      format: () => formatVividness(this.settings.particleGlowVividness),
-      onInput: (value) => this.updateSettings({ particleGlowVividness: value }, false),
-    }));
-
-    // Shapes and motion effects, stored in presets (round 10). One `Shape`
-    // per card; the effects below it are drawn over that shape. Each card's
-    // controls come from the same builder, keyed by the settings prefix.
-    type FxCard = 'ball' | 'particles';
-    type FxBoolKey = 'FxRays' | 'FxRaysTurn' | 'FxTrail' | 'FxAfterglow';
-    type FxNumKey =
-      | 'ShapeCurve' | 'ShapeOpacity' | 'FxRaysCurve' | 'FxTrailOpacity' | 'FxTrailLength'
-      | 'FxAfterglowStrength' | 'FxAfterglowLength';
-    const fxPrefix = (card: FxCard) => (card === 'ball' ? 'ball' : 'particle');
-    const fxKey = <K extends FxBoolKey | FxNumKey | 'Shape' | 'ShapeTurn'>(card: FxCard, key: K) =>
-      `${fxPrefix(card)}${key}` as `${'ball' | 'particle'}${K}`;
-    const fxName = (card: FxCard) => (card === 'ball' ? 'Ball' : 'Particle');
-    const shapeSelect = (card: FxCard) => {
-      const key = fxKey(card, 'Shape');
-      return el(selectSetting<BodyShape>({
-        id: `${card}.shape`,
-        card,
-        label: 'Shape',
-        panelLabel: `${fxName(card)} shape`,
-        options: [
-          ['circle', 'Circle'],
-          ['star', 'Star'],
-          ['fish', 'Fish'],
-          ['sparkle', 'Sparkle'],
-        ],
-        read: () => this.settings[key],
-        onChange: (value) => this.updateSettings({ [key]: value as BodyShape }, false),
-      }));
+    // Each card's controls are built in `cards/`; the app adds the pins,
+    // the groups and their place in the panel.
+    const card: CardContext = {
+      settings: () => this.settings,
+      update: (patch, rebuild, markPresetCustom) => this.updateSettings(patch, rebuild, markPresetCustom),
+      define: (definition) => this.defineControl(definition),
     };
-    const fxToggle = (
-      card: FxCard,
-      name: string,
-      label: string,
-      key: FxBoolKey,
-      enabled?: () => boolean,
-      panelName = label.toLowerCase(),
-    ) => {
-      const settingKey = fxKey(card, key);
-      return el(toggleSetting({
-        id: `${card}.fx${name}`,
-        card,
-        label,
-        panelLabel: `${fxName(card)} ${panelName}`,
-        read: () => this.settings[settingKey],
-        enabled,
-        onChange: (checked) => this.updateSettings({ [settingKey]: checked }, false),
-      }));
-    };
-    const fxRange = (
-      card: FxCard,
-      id: string,
-      label: string,
-      panelName: string,
-      key: FxNumKey,
-      range: readonly [number, number],
-      step: number,
-      format: (value: number) => string,
-      enabled?: () => boolean,
-    ) => {
-      const settingKey = fxKey(card, key);
-      return el(rangeSetting({
-        id: `${card}.${id}`,
-        card,
-        label,
-        panelLabel: `${fxName(card)} ${panelName}`,
-        min: range[0],
-        max: range[1],
-        step,
-        slider: () => this.settings[settingKey],
-        format: () => format(this.settings[settingKey]),
-        enabled,
-        onInput: (value) => this.updateSettings({ [settingKey]: value }, false),
-      }));
-    };
-    // `Curve`: spike outline, 1 convex (brush tip), 0 straight, -1 concave.
-    const formatCurve = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)}`;
-    const formatPercent = (value: number) => `${Math.round(value * 100)}%`;
-    const shapeOf = (card: FxCard) => this.settings[fxKey(card, 'Shape')];
-    const fxOn = (card: FxCard, key: FxBoolKey) => () => this.settings[fxKey(card, key)];
-    // The main rows (shape and effect toggles) and the `Details` groups that
-    // belong to them. An effect heading in `Details` is a live copy of its main
-    // toggle, kept in step by the control registry.
-    const shapeEffectControls = (card: FxCard) => {
-      const shape = shapeSelect(card);
-      // Shape `Turn`: `Motion` turns a star, fish or sparkle's front to the
-      // direction of motion; `Spin` turns any shape with the body's physical
-      // angle (a circle shows a spoke). Separate from the Rays `Turn`, so an
-      // upright X can sit on a turning fish. The id stays `fxShapeTurn` for
-      // saved My Panels.
-      const turnKey = fxKey(card, 'ShapeTurn');
-      const shapeTurn = el(selectSetting<ShapeTurn>({
-        id: `${card}.fxShapeTurn`,
-        card,
-        label: 'Turn',
-        panelLabel: `${fxName(card)} shape turn`,
-        options: [
-          ['off', 'Off'],
-          ['motion', 'Motion'],
-          ['spin', 'Spin'],
-        ],
-        read: () => this.settings[turnKey],
-        onChange: (value) => this.updateSettings({ [turnKey]: value as ShapeTurn }, false),
-      }));
-      shapeTurn.classList.add('hud__row--keep-visible');
-      const shapeDetails = createSettingsSubgroup('Shape', [
-        shapeTurn,
-        // The Sparkle's own curve, so a Sparkle and Rays can differ.
-        fxRange(
-          card, 'shapeCurve', 'Curve', 'sparkle curve', 'ShapeCurve', FX_RANGES.curve, 0.05, formatCurve,
-          () => shapeOf(card) === 'sparkle',
-        ),
-        fxRange(
-          card,
-          'shapeOpacity',
-          'Opacity',
-          'shape opacity',
-          'ShapeOpacity',
-          card === 'ball' ? FX_RANGES.ballShapeOpacity : FX_RANGES.particleShapeOpacity,
-          0.05,
-          formatPercent,
-        ),
-      ], true);
-      const effectDetails = (name: string, rows: HTMLElement[]) => createSettingsSubgroup(
-        this.controls.createInstance(`${card}.fx${name}`, null).element,
-        rows,
-        true,
-      );
-
-      const rays = fxToggle(card, 'Rays', 'Rays', 'FxRays');
-      const raysDetails = effectDetails('Rays', [
-        // `Turn`: Rays follow the direction of motion instead of a fixed X.
-        fxToggle(card, 'RaysTurn', 'Turn', 'FxRaysTurn', fxOn(card, 'FxRays'), 'rays turn'),
-        fxRange(
-          card, 'fxRaysCurve', 'Curve', 'rays curve', 'FxRaysCurve', FX_RANGES.curve, 0.05, formatCurve,
-          fxOn(card, 'FxRays'),
-        ),
-      ]);
-      // Particles show it as `Tail`: the dot streak reads as a tail, unlike
-      // the ball's path trail. The id and setting key stay `Trail` for saved
-      // My Panels and `?fx=`.
-      const trail = fxToggle(card, 'Trail', card === 'ball' ? 'Trail' : 'Tail', 'FxTrail');
-      const trailDetails = effectDetails('Trail', [
-        fxRange(
-          card, 'fxTrailOpacity', 'Opacity', `${card === 'ball' ? 'trail' : 'tail'} opacity`,
-          'FxTrailOpacity', FX_RANGES.trailOpacity, 0.05, formatPercent, fxOn(card, 'FxTrail'),
-        ),
-        fxRange(
-          card, 'fxTrailLength', 'Length', `${card === 'ball' ? 'trail' : 'tail'} length`,
-          'FxTrailLength', FX_RANGES.trailLength, 0.05, formatPercent, fxOn(card, 'FxTrail'),
-        ),
-      ]);
-      // `Afterglow`: the body leaves a glow along its real path that fades
-      // out (a feedback buffer). Not `Glow`, which is the Particles speed
-      // colour.
-      const afterglow = fxToggle(card, 'Afterglow', 'Afterglow', 'FxAfterglow');
-      const afterglowDetails = effectDetails('Afterglow', [
-        fxRange(
-          card, 'fxAfterglowStrength', 'Strength', 'afterglow strength', 'FxAfterglowStrength',
-          FX_RANGES.afterglowStrength, 0.05, formatPercent, fxOn(card, 'FxAfterglow'),
-        ),
-        fxRange(
-          card, 'fxAfterglowLength', 'Length', 'afterglow length', 'FxAfterglowLength',
-          FX_RANGES.afterglowLength, 0.05, formatPercent, fxOn(card, 'FxAfterglow'),
-        ),
-      ]);
-
-      return {
-        main: [shape, createEffectToggleRow([rays, trail, afterglow])],
-        details: [shapeDetails, raysDetails, trailDetails, afterglowDetails],
-      };
-    };
-    const ballShapeEffects = shapeEffectControls('ball');
-    const particleShapeEffects = shapeEffectControls('particles');
-
-    const wallBounce = el(rangeSetting({
-      id: 'interaction.wallBounce',
-      card: 'interaction',
-      label: 'Wall Bounce',
-      panelLabel: 'Wall Bounce',
-      min: 0,
-      max: 1,
-      step: 0.01,
-      slider: () => this.settings.wallRestitution,
-      format: () => this.settings.wallRestitution.toFixed(2),
-      onInput: (value) => this.updateSettings({ wallRestitution: value }),
-    }));
-    const contactBounce = el(rangeSetting({
-      id: 'interaction.contactBounce',
-      card: 'interaction',
-      label: 'Contact Bounce',
-      panelLabel: 'Contact Bounce',
-      min: 0,
-      max: 1,
-      step: 0.01,
-      slider: () => this.settings.contactRestitution,
-      format: () => this.settings.contactRestitution.toFixed(2),
-      onInput: (value) => this.updateSettings({ contactRestitution: value }),
-    }));
-    const friction = el(rangeSetting({
-      id: 'interaction.friction',
-      card: 'interaction',
-      label: 'Friction',
-      panelLabel: 'Friction',
-      // 0 to 1 on a square scale (value = position^2), so small values keep
-      // fine steps and the rolling regime near 1 is reachable.
-      min: 0,
-      max: 1,
-      step: 0.005,
-      slider: () => Math.sqrt(Math.max(this.settings.controlBallFriction, 0)),
-      format: () => this.settings.controlBallFriction.toFixed(3),
-      onInput: (position) => {
-        const value = Math.round(position * position * 10000) / 10000;
-        this.updateSettings({
-          controlBallFriction: value,
-          particleFriction: value,
-        });
-      },
-    }));
-
-    const audioBallTab = document.createElement('button');
-    audioBallTab.className = 'hud__button hud__audio-tab';
-    audioBallTab.type = 'button';
-    audioBallTab.textContent = 'Ball';
-    audioBallTab.setAttribute('aria-pressed', 'true');
-
-    const audioParticleTab = document.createElement('button');
-    audioParticleTab.className = 'hud__button hud__audio-tab';
-    audioParticleTab.type = 'button';
-    audioParticleTab.textContent = 'Particle';
-    audioParticleTab.setAttribute('aria-pressed', 'false');
-
-    const audioTabs = document.createElement('div');
-    audioTabs.className = 'hud__audio-tabs';
-    audioTabs.append(audioBallTab, audioParticleTab);
-
-    const audioBallPanel = document.createElement('div');
-    audioBallPanel.className = 'hud__audio-panel';
-
-    const audioParticlePanel = document.createElement('div');
-    audioParticlePanel.className = 'hud__audio-panel';
-
-    const syncAudioPanel = () => {
-      const showBall = this.activeAudioPanel === 'ball';
-      audioBallPanel.hidden = !showBall;
-      audioParticlePanel.hidden = showBall;
-      audioBallTab.setAttribute('aria-pressed', `${showBall}`);
-      audioParticleTab.setAttribute('aria-pressed', `${!showBall}`);
-    };
-
-    audioBallTab.addEventListener('click', () => {
-      this.activeAudioPanel = 'ball';
-      syncAudioPanel();
+    const modeRows = buildModeCard(card, {
+      random: () => this.requirePhysics().arrangeRandomParticles(),
+      flash: () => this.requirePhysics().arrangeFlashParticles(),
+      name: () => this.arrangePresetNameParticles(),
     });
-    audioParticleTab.addEventListener('click', () => {
-      this.activeAudioPanel = 'particle';
-      syncAudioPanel();
+    const ballRows = buildBallCard(card, this.controls);
+    const spinRows = buildSpinCard(card);
+    const particleRows = buildParticlesCard(card, this.controls, (control) => {
+      this.particleSizeValueEls.add(control.value);
+      this.syncParticleLoadValue();
+      return () => this.particleSizeValueEls.delete(control.value);
     });
-
-    audioBallPanel.append(...this.defineAudioVoiceControls('ball'));
-    audioParticlePanel.append(...this.defineAudioVoiceControls('particle'));
-    syncAudioPanel();
-
-    const sound = el(toggleSetting({
-      id: 'audio.sound',
-      card: 'audio',
-      label: 'Sound',
-      panelLabel: 'Sound',
-      read: () => this.settings.soundEnabled,
-      onChange: (checked) => {
-        this.updateSettings({ soundEnabled: checked }, false, false);
-        this.audio.setEnabled(checked);
-      },
-    }));
-
-    const debug = el(toggleSetting({
-      id: 'utility.debug',
-      card: 'utility',
-      label: 'Debug',
-      panelLabel: 'Debug',
-      read: () => this.settings.debug,
-      onChange: (checked) => {
-        this.updateSettings({ debug: checked }, false, false);
+    const interactionRows = buildInteractionCard(card);
+    const audioCard = buildAudioCard(card, {
+      setSoundEnabled: (enabled) => this.audio.setEnabled(enabled),
+      audioOutput: () => this.audioOutput,
+      setAudioOutput: (output) => this.setAudioOutput(output),
+    });
+    const utilityRows = buildUtilityCard(card, {
+      audio: this.audio,
+      debugChanged: () => {
         this.requirePhysics().setDiagnosticsEnabled(this.physicsDiagnosticsWanted());
         this.frameProfiler.reset();
       },
-    }));
-
-    // Audio research comparison controls: session-only, not saved and not in presets.
-    const triggerTest = el(selectSetting<TriggerTestMode>({
-      id: 'utility.triggerTest',
-      card: 'utility',
-      label: 'Trigger Test',
-      panelLabel: 'Trigger Test',
-      title: 'Start-time spread for same-frame impact sounds (not saved)',
-      options: TRIGGER_TEST_OPTIONS,
-      read: () => this.triggerTestMode,
-      onChange: (value) => {
-        this.triggerTestMode = value as TriggerTestMode;
-        this.audio.setTriggerTestMode(this.triggerTestMode);
-      },
-    }));
-    const stealFade = el(selectSetting<StealFadeMs>({
-      id: 'utility.stealFade',
-      card: 'utility',
-      label: 'Steal Fade',
-      panelLabel: 'Steal Fade',
-      title: 'Fade-out length for stolen voices, for comparison (not saved)',
-      options: STEAL_FADE_OPTIONS,
-      read: () => this.stealFadeMs,
-      onChange: (value) => {
-        this.stealFadeMs = Number(value) as StealFadeMs;
-        this.audio.setStealFadeMs(this.stealFadeMs);
-      },
-    }));
-    const attackTest = el(selectSetting<AttackTestMode>({
-      id: 'utility.attack',
-      card: 'utility',
-      label: 'Attack',
-      panelLabel: 'Attack',
-      title: 'Attack ramp shape for new voices, for comparison (not saved)',
-      options: ATTACK_TEST_OPTIONS,
-      read: () => this.attackTestMode,
-      onChange: (value) => {
-        this.attackTestMode = value as AttackTestMode;
-        this.audio.setAttackTestMode(this.attackTestMode);
-      },
-    }));
-    const lookahead = el(selectSetting<LookaheadMs>({
-      id: 'utility.lookahead',
-      card: 'utility',
-      label: 'Lookahead',
-      panelLabel: 'Lookahead',
-      title: 'Schedule voices this far ahead of the audio clock, for comparison (not saved)',
-      options: LOOKAHEAD_OPTIONS,
-      read: () => this.lookaheadMs,
-      onChange: (value) => {
-        this.lookaheadMs = Number(value) as LookaheadMs;
-        this.audio.setLookaheadMs(this.lookaheadMs);
-      },
-    }));
-    const copyDebug = el(actionControl({
-      id: 'utility.copyDebug',
-      card: 'utility',
-      label: 'Copy Debug',
-      panelLabel: 'Copy Debug',
-      title: 'Copy current debug diagnostics',
-      onClick: (button) => {
+      copyDebug: (button) => {
         void this.copyDebug(button);
       },
-    }));
-    const reset = el(actionControl({
-      id: 'utility.reset',
-      card: 'utility',
-      label: 'Reset',
-      panelLabel: 'Reset',
-      title: 'Reset scene with current settings and restart graphics',
-      onClick: () => this.resetScene(),
-    }));
+      reset: () => this.resetScene(),
+    });
 
     const modePin = createPinButton<PinnableGroupId>('mode', 'Mode', (id) => {
       this.togglePinnedGroup(id);
     });
     const ballPin = createPinButton<PinnableGroupId>('ball', 'Ball', (id) => {
+      this.togglePinnedGroup(id);
+    });
+    const spinPin = createPinButton<PinnableGroupId>('spin', 'Spin', (id) => {
       this.togglePinnedGroup(id);
     });
     const particlesPin = createPinButton<PinnableGroupId>('particles', 'Particles', (id) => {
@@ -1455,70 +764,18 @@ export class DotpingApp {
       this.togglePinnedGroup(id);
     });
 
-    const modeGroup = createSettingsGroup('Mode', 'mode', [
-      modeModel,
-      modeLinking,
-      linkOptions,
-      modeGravity,
-      modeGravityStrength,
-    ], modePin);
-    const ballGroup = createSettingsGroup('Ball', 'ball', [
-      ballSize,
-      ballColor,
-      ...ballShapeEffects.main,
-      createSettingsSection('ball.details', 'Details', [
-        createSettingsSubgroup('Motion', [
-          ballMode,
-          ballWeight,
-          ballDamping,
-          ballWeave,
-          ballWeaveAgility,
-          ballWeaveSight,
-          ballWeaveWalls,
-        ]),
-        createSettingsSubgroup('Color', [ballRim]),
-        ...ballShapeEffects.details,
-      ]),
-    ], ballPin);
-    const dotsGroup = createSettingsGroup('Particles', 'particles', [
-      particleCount,
-      particleSize,
-      particleColor,
-      ...particleShapeEffects.main,
-      createSettingsSection('particles.details', 'Details', [
-        createSettingsSubgroup('Motion', [particleWeight, particleDamping]),
-        createSettingsSubgroup('Color', [
-          particleRimWidth,
-          particleGlow,
-          particleBrightness,
-          particleVivid,
-        ]),
-        ...particleShapeEffects.details,
-      ]),
-    ], particlesPin);
-    const interactionGroup = createSettingsGroup('Interaction', 'interaction', [
-      wallBounce,
-      contactBounce,
-      friction,
-    ], interactionPin);
-    const audioGroup = createSettingsGroup('Audio', 'audio', [
-      audioTabs,
-      audioBallPanel,
-      audioParticlePanel,
-    ], [sound, audioPin]);
-    const utilityGroup = createSettingsGroup('Utility', 'utility', [
-      debug,
-      triggerTest,
-      stealFade,
-      attackTest,
-      lookahead,
-      copyDebug,
-      reset,
-    ]);
+    const modeGroup = createSettingsGroup('Mode', 'mode', modeRows, modePin);
+    const ballGroup = createSettingsGroup('Ball', 'ball', ballRows, ballPin);
+    const spinGroup = createSettingsGroup('Spin', 'spin', spinRows, spinPin);
+    const dotsGroup = createSettingsGroup('Particles', 'particles', particleRows, particlesPin);
+    const interactionGroup = createSettingsGroup('Interaction', 'interaction', interactionRows, interactionPin);
+    const audioGroup = createSettingsGroup('Audio', 'audio', audioCard.rows, [audioCard.sound, audioPin]);
+    const utilityGroup = createSettingsGroup('Utility', 'utility', utilityRows);
     const myGroup = this.createMyPanelGroup();
     const snapGroup = this.createSnapGroup();
     const modeMarker = this.registerPinnableGroup('mode', 'Mode', modeGroup, modePin);
     const ballMarker = this.registerPinnableGroup('ball', 'Ball', ballGroup, ballPin);
+    const spinMarker = this.registerPinnableGroup('spin', 'Spin', spinGroup, spinPin);
     const particlesMarker = this.registerPinnableGroup(
       'particles',
       'Particles',
@@ -1538,6 +795,7 @@ export class DotpingApp {
       ['snap', snapGroup],
       ['mode', modeGroup],
       ['ball', ballGroup],
+      ['spin', spinGroup],
       ['particles', dotsGroup],
       ['interaction', interactionGroup],
       ['audio', audioGroup],
@@ -1546,7 +804,7 @@ export class DotpingApp {
 
     this.syncUiFromSettings = () => {
       this.controls.syncAll();
-      syncAudioPanel();
+      audioCard.sync();
     };
 
     // My Panel copies need every definition, so load it after all controls exist.
@@ -1564,6 +822,8 @@ export class DotpingApp {
       modeGroup,
       ballMarker,
       ballGroup,
+      spinMarker,
+      spinGroup,
       particlesMarker,
       dotsGroup,
       interactionMarker,
@@ -1609,86 +869,6 @@ export class DotpingApp {
     const instance = this.controls.define(definition);
     this.attachPick(definition.id, definition.panelLabel, instance.element, this.cardPicks);
     return instance.element;
-  }
-
-  private defineAudioVoiceControls(voice: AudioPanelId) {
-    const isBall = voice === 'ball';
-    const prefix = isBall ? 'Ball' : 'Particle';
-    const keys = isBall
-      ? {
-          waveform: 'audioBallWaveform',
-          frequency: 'audioBallFrequencyHz',
-          spread: 'audioBallFrequencySpread',
-          duration: 'audioBallDurationMs',
-        } as const
-      : {
-          waveform: 'audioParticleWaveform',
-          frequency: 'audioParticleFrequencyHz',
-          spread: 'audioParticleFrequencySpread',
-          duration: 'audioParticleDurationMs',
-        } as const;
-
-    return [
-      this.defineControl(selectSetting<AudioWaveform>({
-        id: `audio.${voice}.wave`,
-        card: 'audio',
-        label: 'Wave',
-        panelLabel: `${prefix} wave`,
-        options: [
-          ['sine', 'Sine'],
-          ['triangle', 'Triangle'],
-          ['sawtooth', 'Sawtooth'],
-          ['square', 'Square'],
-        ],
-        read: () => this.settings[keys.waveform],
-        onChange: (value) => this.updateSettings(
-          { [keys.waveform]: value as AudioWaveform } as Partial<DotpingSettings>,
-          false,
-        ),
-      })),
-      this.defineControl(rangeSetting({
-        id: `audio.${voice}.pitch`,
-        card: 'audio',
-        label: 'Pitch',
-        panelLabel: `${prefix} pitch`,
-        min: 0,
-        max: AUDIO_UI_MAX,
-        step: 1,
-        slider: () => sliderFromAudioFrequency(this.settings[keys.frequency]),
-        format: () => formatAudioFrequency(this.settings[keys.frequency]),
-        onInput: (value) => this.updateSettings({
-          [keys.frequency]: audioFrequencyFromSlider(value),
-        } as Partial<DotpingSettings>, false),
-      })),
-      this.defineControl(rangeSetting({
-        id: `audio.${voice}.spread`,
-        card: 'audio',
-        label: 'Spread',
-        panelLabel: `${prefix} spread`,
-        min: 0,
-        max: AUDIO_UI_MAX,
-        step: 1,
-        slider: () => sliderFromAudioSpread(this.settings[keys.spread]),
-        format: () => formatAudioSpread(this.settings[keys.spread]),
-        onInput: (value) => this.updateSettings({
-          [keys.spread]: audioSpreadFromSlider(value),
-        } as Partial<DotpingSettings>, false),
-      })),
-      this.defineControl(rangeSetting({
-        id: `audio.${voice}.length`,
-        card: 'audio',
-        label: 'Sound Len.',
-        panelLabel: `${prefix} sound len.`,
-        min: 0,
-        max: AUDIO_UI_MAX,
-        step: 1,
-        slider: () => sliderFromAudioDuration(this.settings[keys.duration]),
-        format: () => formatAudioDuration(this.settings[keys.duration]),
-        onInput: (value) => this.updateSettings({
-          [keys.duration]: audioDurationFromSlider(value),
-        } as Partial<DotpingSettings>, false),
-      })),
-    ];
   }
 
   private attachPick(id: string, panelLabel: string, host: HTMLElement, picks: PickButton[]) {
@@ -2026,25 +1206,28 @@ export class DotpingApp {
   private attachEvents() {
     const canvas = this.requireRenderer().canvas;
 
+    const pointers = new BallPointers(
+      canvas,
+      (rect) => ({
+        x: this.requireRenderer().width / rect.width / this.view.scale,
+        y: this.requireRenderer().height / rect.height / this.view.scale,
+      }),
+      () => this.physics,
+    );
+    this.pointers = pointers;
+
     canvas.addEventListener('pointerdown', (event) => {
-      canvas.setPointerCapture(event.pointerId);
       this.audio.unlock();
-      this.pointer.active = true;
-      this.pointer.pointerId = event.pointerId;
-      this.setPointerFromEvent(event);
+      pointers.down(event);
     });
 
-    canvas.addEventListener('pointermove', (event) => {
-      if (this.pointer.pointerId === event.pointerId) {
-        this.setPointerFromEvent(event);
-      }
-    });
+    canvas.addEventListener('pointermove', (event) => pointers.move(event));
 
     // Touch pointerdown does not grant user activation; touch pointerup does.
     canvas.addEventListener('pointerup', (event) => {
       this.audio.unlock();
       this.lastCanvasUnlockAttemptAt = performance.now();
-      this.releasePointer(event);
+      pointers.up(event);
     });
 
     // A tap on any Settings control also carries activation; start audio right
@@ -2053,7 +1236,7 @@ export class DotpingApp {
     for (const type of ['pointerup', 'click', 'keydown']) {
       document.addEventListener(type, unlockFromPage, { capture: true });
     }
-    canvas.addEventListener('pointercancel', (event) => this.releasePointer(event));
+    canvas.addEventListener('pointercancel', (event) => pointers.up(event));
 
     // iPadOS shows its text loupe on long press even with user-select: none.
     // Pointer events still fire after the touch default is cancelled.
@@ -2063,7 +1246,7 @@ export class DotpingApp {
       const renderer = this.requireRenderer();
       renderer.resize();
       this.applyViewScale();
-      if (!window.matchMedia('(max-width: 760px)').matches) {
+      if (!window.matchMedia(PHONE_LAYOUT_QUERY).matches) {
         this.setSettingsPanelOpen(false);
       }
     });
@@ -2073,25 +1256,6 @@ export class DotpingApp {
         this.setSettingsPanelOpen(false);
       }
     });
-  }
-
-  private setPointerFromEvent(event: PointerEvent) {
-    const canvas = this.requireRenderer().canvas;
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = this.requireRenderer().width / rect.width / this.view.scale;
-    const scaleY = this.requireRenderer().height / rect.height / this.view.scale;
-    this.pointer.x = (event.clientX - rect.left) * scaleX;
-    this.pointer.y = (event.clientY - rect.top) * scaleY;
-  }
-
-  private releasePointer(event: PointerEvent) {
-    if (this.pointer.pointerId !== event.pointerId) {
-      return;
-    }
-
-    this.setPointerFromEvent(event);
-    this.pointer.active = false;
-    this.pointer.pointerId = null;
   }
 
   private updateSettings(
@@ -2111,51 +1275,11 @@ export class DotpingApp {
       this.requirePhysics().updateSettings(this.settings);
     }
     this.syncParticleLoadValue();
-    this.renderer?.setParticlePalette(this.settings.particlePalette);
-    this.renderer?.setParticleRimWidth(this.settings.particleRimWidth);
-    this.renderer?.setParticleBrightnessResponse(this.settings.particleBrightnessResponse);
-    this.renderer?.setParticleGlowMode(this.settings.particleGlowMode);
-    this.renderer?.setParticleGlowVividness(this.settings.particleGlowVividness);
-    this.renderer?.setParticleLeaderVisible(this.shouldShowParticleLeader());
-    this.renderer?.setBallPalette(this.settings.controlBallPalette);
-    this.renderer?.setBallRimEnabled(this.settings.controlBallRimEnabled);
-    this.applyMotionFx();
+    if (this.renderer) {
+      applyRendererSettings(this.renderer, this.settings, this.shouldShowParticleLeader());
+    }
     this.syncSnapshotBar();
     this.scheduleWorkingStateSave();
-  }
-
-  private applyMotionFx() {
-    const settings = this.settings;
-    this.renderer?.setParticleFx({
-      shape: settings.particleShape,
-      shapeTurn: settings.particleShapeTurn,
-      shapeCurve: settings.particleShapeCurve,
-      opacity: settings.particleShapeOpacity,
-      rays: settings.particleFxRays,
-      raysTurn: settings.particleFxRaysTurn,
-      raysCurve: settings.particleFxRaysCurve,
-      trail: settings.particleFxTrail,
-      trailOpacity: settings.particleFxTrailOpacity,
-      trailLength: settings.particleFxTrailLength,
-      afterglow: settings.particleFxAfterglow,
-      afterglowStrength: settings.particleFxAfterglowStrength,
-      afterglowLength: settings.particleFxAfterglowLength,
-    });
-    this.renderer?.setBallFx({
-      shape: settings.ballShape,
-      shapeTurn: settings.ballShapeTurn,
-      shapeCurve: settings.ballShapeCurve,
-      opacity: settings.ballShapeOpacity,
-      rays: settings.ballFxRays,
-      raysTurn: settings.ballFxRaysTurn,
-      raysCurve: settings.ballFxRaysCurve,
-      trail: settings.ballFxTrail,
-      trailOpacity: settings.ballFxTrailOpacity,
-      trailLength: settings.ballFxTrailLength,
-      afterglow: settings.ballFxAfterglow,
-      afterglowStrength: settings.ballFxAfterglowStrength,
-      afterglowLength: settings.ballFxAfterglowLength,
-    });
   }
 
   private shouldShowParticleLeader() {
@@ -2192,7 +1316,7 @@ export class DotpingApp {
       particleRadius: this.settings.particleRadius,
       worldWidth: this.view.worldWidth,
       worldHeight: this.view.worldHeight,
-      mobile: window.matchMedia('(max-width: 760px)').matches,
+      mobile: window.matchMedia(PHONE_LAYOUT_QUERY).matches,
       settingsOpen: this.isSettingsPanelOpen(),
     });
   }
@@ -2251,6 +1375,12 @@ export class DotpingApp {
     }
     this.syncParticleLoadValue();
     this.syncViewScaleButton();
+  }
+
+  private setAudioOutput(output: AudioOutput) {
+    this.audioOutput = output;
+    saveAudioOutput(output);
+    this.audio.setOutput(output);
   }
 
   private setViewScaleMode(mode: ViewScaleMode) {
@@ -2568,9 +1698,11 @@ export class DotpingApp {
     this.designViewport = designViewportForPresetValue(value, this.userPresets);
     this.applyViewScale();
     this.applyPreset(preset, value, presetStartForValue(value, this.userPresets));
-    if (benchPresetForValue(value)) {
-      // A fresh scene, so every run starts from the same kind of layout.
-      this.resetScene(false);
+    const bench = benchPresetForValue(value);
+    if (bench) {
+      // A fresh scene, so every run starts from the same kind of layout. A
+      // bench with its own formation (H's spiral) lays it out again.
+      this.resetScene(Boolean(bench.start));
       this.benchStartedAt = performance.now();
       this.setPresetStatus('Bench started');
     }
@@ -2837,10 +1969,26 @@ export class DotpingApp {
 
   // Right under the header in every profile: which code, Rapier build,
   // secure context and URL switches are on screen (a stale dev server once
-  // served a removed Rapier, and plain http slows the iPad).
+  // served a removed Rapier, and plain http slows the iPad). Then the Ball's
+  // skin (`?skin=`, `?spinblur=`) and the dots' (`?pskin=`, `?pskincolor=`)
+  // while one is on, since they change what is seen, and the spin sound while it is on, since it changes what is heard.
   private withBuildLine(lines: string[]) {
     const version = (this.rapier as { version?: () => string }).version?.() ?? '';
-    return [lines[0], ...buildInfoLines(currentBuildInfo(), version, window.location.search, window.isSecureContext), ...lines.slice(1)];
+    const skin = this.renderer?.ballSkinLabel;
+    const particleSkin = this.renderer?.particleSkinLabel;
+    return [
+      lines[0],
+      ...buildInfoLines(currentBuildInfo(), version, window.location.search, window.isSecureContext),
+      ...(skin ? [`ball_skin=${skin}`] : []),
+      ...(particleSkin ? [`particle_skin=${particleSkin}`] : []),
+      ...spinSoundDebugLines(
+        spinSoundTuning(this.settings),
+        this.physics?.overlayBallSpin ?? 0,
+        this.audio.spinLevel,
+        this.audio.spinPan,
+      ),
+      ...lines.slice(1),
+    ];
   }
 
   private activeProfiler() {
@@ -2867,7 +2015,7 @@ export class DotpingApp {
         ? {
             id: factoryBench.label,
             modified: !presetSettingsEqual(
-              presetFromSettings(this.settings, this.activePinnedGroupId),
+              this.currentPresetSettings(),
               presetSettingsForValue(factoryBench.value, this.userPresets)!,
             ),
             elapsedSeconds: (performance.now() - this.benchStartedAt) / 1000,
@@ -2875,20 +2023,24 @@ export class DotpingApp {
         : bench
         ? {
             id: bench.id,
-            modified: !presetSettingsEqual(
-              presetFromSettings(this.settings, this.activePinnedGroupId),
-              bench.settings,
-            ),
+            // The whole preset, Snap slots and My Panel included, as the
+            // preset row compares it; a bench with Snaps is not modified on
+            // its own.
+            modified: !presetSettingsEqual(this.currentPresetSettings(), bench.settings),
             elapsedSeconds: (performance.now() - this.benchStartedAt) / 1000,
           }
         : null,
       collisionMode: this.settings.collisionMode,
       gravityMode: this.settings.gravityMode,
+      gravityContact: gravityShape(this.settings),
+      gravityCore: gravityCoreRadius(this.settings.controlBallRadius, this.settings.gravityCoreRadius),
+      gravityApply: this.settings.gravityApply,
+      gravityReaction: this.settings.gravityReaction,
+      spin: this.spinDebug(),
       particleCount: physics.particleCount,
       particleRadius: this.settings.particleRadius,
       particleRimWidth: this.settings.particleRimWidth,
       particleBrightnessResponse: this.settings.particleBrightnessResponse,
-      colliderLayout: physics.colliderLayout,
       overlapEngine: physics.overlapEngine,
       overlapBallContact: physics.overlapBallContact,
       physicalEntry: physics.physicalEntry,
@@ -2899,16 +2051,36 @@ export class DotpingApp {
       simSpeed: this.stepClock.simSpeed,
       stepCostMs: this.stepClock.averageStepCostMs,
       colliderCount: physics.colliderCount,
+      rapierLengthUnit: this.settings.rapierLengthUnit,
       rendererName: renderer.rendererName,
       antialias: renderer.antialias,
-      particleRenderer: renderer.particleRenderer,
       rayFill: renderer.rayFillState,
       afterglow: renderer.afterglowState,
       devicePixelRatio: window.devicePixelRatio || 1,
       resolution: renderer.resolution,
       viewport: { width: window.innerWidth, height: window.innerHeight },
+      audioOutput: this.audioOutput,
       view: this.view,
     });
+  }
+
+  // The way the fingers spin the Ball now (`Spin by hand`), the motor and
+  // the spin, for the overlay.
+  private spinDebug() {
+    const mode = this.physics?.handSpinMode;
+    return {
+      input: mode?.input ?? 'off',
+      turnBy: mode?.turnBy ?? 'grip',
+      motor: this.settings.ballSpinMotor,
+      drive: this.settings.ballSpinDrive,
+      torque: this.settings.ballSpinTorque,
+      ballSpin: this.physics?.overlayBallSpin ?? 0,
+      wallPress: {
+        setting: this.settings.wallPress,
+        press: this.physics?.wallPress ?? 0,
+        grip: this.settings.wallFriction * this.settings.controlBallFriction,
+      },
+    };
   }
 
   private createPhysicsDebugLines(deltaSeconds: number, impactCount: number) {
@@ -2918,6 +2090,11 @@ export class DotpingApp {
       deltaSeconds,
       collisionMode: this.settings.collisionMode,
       gravityMode: this.settings.gravityMode,
+      gravityContact: gravityShape(this.settings),
+      gravityCore: gravityCoreRadius(this.settings.controlBallRadius, this.settings.gravityCoreRadius),
+      gravityApply: this.settings.gravityApply,
+      gravityReaction: this.settings.gravityReaction,
+      spin: this.spinDebug(),
       particleCount: physics.particleCount,
       particleDiagnostics: physics.getParticleDiagnostics(),
       fixedStepsLastFrame: this.fixedStepsLastFrame,
@@ -2925,6 +2102,7 @@ export class DotpingApp {
       lastStepMetrics: this.lastStepMetrics,
       impactCount,
       activeVoiceCount: this.audio.activeVoiceCount,
+      audioOutput: this.audioOutput,
       view: this.view,
     });
   }

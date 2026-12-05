@@ -1,10 +1,13 @@
-import { Application, Container, Graphics, Sprite, UPDATE_PRIORITY } from 'pixi.js';
+import { Application, Container, Graphics, Sprite, Texture, UPDATE_PRIORITY } from 'pixi.js';
 import {
   AFTERGLOW_BAND_WIDTH,
   AFTERGLOW_STAMP_RADIUS,
   AfterglowBuffer,
   afterglowStampTextures,
 } from './afterglow';
+import { type BallSkin, type SkinPicture, ballSkinFor, destroyBallSkin } from './ballSkin';
+import { SPIN_BLUR_SHUTTER, spinBlurIndex } from './spinBlur';
+import { FIXED_STEP_SECONDS } from '../app/stepClock';
 import { RAY_TEXTURE_RADIUS, rayTexture, redrawRayTexture } from './fxTextures';
 import {
   BALL_CURVE,
@@ -30,17 +33,19 @@ import {
   speedFactor,
   type MotionFx,
 } from './motionFx';
-import { FX_RANGES } from '../sim/settings';
+import { FX_RANGES, SETTING_RANGES } from '../sim/settings';
 import { FishMotion, fishParts, type Polygon } from './fishBody';
 import type { WorldSnapshot } from '../sim/physicsWorld';
 import type {
   BallPalette,
+  BallSkinChoice,
   ParticleGlowMode,
   ParticlePalette,
-  ParticleRenderer,
+  ParticleSkinChoice,
+  ParticleSkinColor,
   RayDrawing,
 } from '../sim/settings';
-import { paletteColor, speedColor, speedColorToward, vividGlowColor } from './particleColors';
+import { paletteColor, speedColorToward, vividGlowColor } from './particleColors';
 import { SpriteParticleLayer } from './spriteParticleLayer';
 
 // The ball's body outline in one frame, for the afterglow: a circle, or
@@ -71,6 +76,9 @@ type BallStyle = {
   strokeAlpha: number;
   center: number;
   centerAlpha: number;
+  // The colour a skin in `Palette colors` is tinted by, when not `fill`:
+  // a black tint would leave no pattern at all.
+  skinTint?: number;
 };
 
 const PARTICLE_RIM_ALPHA = 0.72;
@@ -79,6 +87,15 @@ const LEADER_RIM_ALPHA = 0.94;
 const LEADER_HALO_ALPHA = 0.18;
 const LEADER_HALO_SCALE = 1.75;
 const BALL_STAR_INNER_RATIO = 0.5;
+// The grip ring round a held Ball (`Spin & Flick`, `Twist`): a faint
+// circle with marks that turn with the Ball, brighter while a second finger
+// turns it; it fades in and out over about `GRIP_RING_FADE_SECONDS`.
+const GRIP_RING_ALPHA = 0.32;
+const GRIP_RING_IDLE = 0.55;
+const GRIP_RING_MARKS = 12;
+const GRIP_RING_MARK_LENGTH = 7;
+const GRIP_RING_FADE_SECONDS = 0.12;
+
 // Ball trail segments: width and opacity taper toward the oldest point.
 // Per segment; about five resampled segments overlap near the head.
 const BALL_TRAIL_ALPHA = 0.24;
@@ -107,8 +124,10 @@ const STAR_SPAN = Math.sin((2 * Math.PI) / 5);
 
 export class PixiRenderer {
   private readonly app = new Application();
-  private readonly particles = new Graphics();
   private readonly control = new Graphics();
+  private gripRingFade = 0;
+  private gripRingRadius = 0;
+  private gripRingAt = -1;
   private readonly table = new Graphics();
   private readonly ballTrail = new Graphics();
   private readonly ballTrailHistory = new TrailHistory(BALL_TRAIL_HISTORY_SECONDS * 1000);
@@ -118,6 +137,22 @@ export class PixiRenderer {
   private ballFishAt = -1;
   private ballRays: Sprite | null = null;
   private ballSparkle: Sprite | null = null;
+  // The round Ball's skin (a marble): the pattern turns with the Ball, the
+  // light over it does not. Under `control`, so the grip ring stays on top.
+  private ballSkin: BallSkin | null = null;
+  private particleSkin: ParticleSkinChoice = 'off';
+  private particleSkinColor: ParticleSkinColor = 'tint';
+  private particleSkinGloss = true;
+  // The skin made last, as `<choice>:<color>:<gloss>`.
+  private ballSkinKey = 'off';
+  private ballSkinSpinBlur = true;
+  // The blurred copy on screen (-1: the sharp pattern), for the overlay.
+  private ballSkinBlurIndex = -1;
+  private readonly ballSkinView = new Container();
+  private readonly ballSkinGround = new Sprite();
+  private readonly ballSkinPattern = new Sprite();
+  private readonly ballSkinMilk = new Sprite();
+  private readonly ballSkinLight = new Sprite();
   // One afterglow buffer per card, so each card's Strength and Length (the
   // buffer's opacity and time stretch) are its own. A buffer allocates its
   // screen-sized textures only when first used.
@@ -160,11 +195,8 @@ export class PixiRenderer {
   private renderStartedAt = 0;
   private renderTimeListener: ((ms: number) => void) | null = null;
 
-  // `graphics` keeps the old path (one Graphics rebuilt every frame, table
-  // redrawn every frame) unchanged, for `?pr=graphics` comparisons.
   constructor(
     private readonly root: HTMLElement,
-    readonly particleRenderer: ParticleRenderer = 'sprite',
     readonly rayDrawing: RayDrawing = 'mesh',
     readonly antialias = false,
   ) {}
@@ -229,6 +261,12 @@ export class PixiRenderer {
     this.ballSparkle.anchor.set(0.5);
     this.ballSparkle.blendMode = 'add';
     this.ballSparkle.visible = false;
+    this.ballSkinGround.anchor.set(0.5);
+    this.ballSkinPattern.anchor.set(0.5);
+    this.ballSkinMilk.anchor.set(0.5);
+    this.ballSkinLight.anchor.set(0.5);
+    this.ballSkinView.addChild(this.ballSkinGround, this.ballSkinPattern, this.ballSkinMilk, this.ballSkinLight);
+    this.ballSkinView.visible = false;
     this.afterglow = new AfterglowBuffer(this.app.renderer);
     this.ballAfterglow = new AfterglowBuffer(this.app.renderer);
     this.ballDisc.anchor.set(0.5);
@@ -236,18 +274,18 @@ export class PixiRenderer {
     this.ballAfterglow.stamps.addChild(this.ballStamps);
     this.ballAfterglow.erasers.addChild(this.ballFootprint);
     this.afterglow.erasers.addChild(this.ballFootprintOverDots);
-    if (this.particleRenderer === 'sprite') {
-      this.spriteParticles = new SpriteParticleLayer(this.particleRimWidthPercent, this.rayDrawing);
-      this.afterglow.prestamps.addChild(this.spriteParticles.prestamps);
-      this.afterglow.stamps.addChild(this.spriteParticles.stamps);
-      this.afterglow.erasers.addChild(this.spriteParticles.erasers);
-    }
+    this.spriteParticles = new SpriteParticleLayer(this.particleRimWidthPercent, this.rayDrawing);
+    this.spriteParticles.setSkin(this.particleSkin === 'off' ? null : this.particleSkin, this.particleSkinColor, this.particleSkinGloss);
+    this.afterglow.prestamps.addChild(this.spriteParticles.prestamps);
+    this.afterglow.stamps.addChild(this.spriteParticles.stamps);
+    this.afterglow.erasers.addChild(this.spriteParticles.erasers);
     this.app.stage.addChild(
       this.table,
       this.ballAfterglow.view,
       this.afterglow.view,
-      this.spriteParticles?.view ?? this.particles,
+      this.spriteParticles.view,
       this.ballTrail,
+      this.ballSkinView,
       this.control,
       this.ballSparkle,
       this.ballRays,
@@ -258,16 +296,14 @@ export class PixiRenderer {
 
   render(snapshot: WorldSnapshot) {
     const afterglows = this.beginAfterglow();
-    if (this.spriteParticles) {
-      if (snapshot.width !== this.tableWidth || snapshot.height !== this.tableHeight) {
-        this.tableWidth = snapshot.width;
-        this.tableHeight = snapshot.height;
-        this.drawTable(snapshot.width, snapshot.height);
-      }
-      this.drawSpriteParticles(this.spriteParticles, snapshot);
-    } else {
+    // The table is redrawn only when its size changes.
+    if (snapshot.width !== this.tableWidth || snapshot.height !== this.tableHeight) {
+      this.tableWidth = snapshot.width;
+      this.tableHeight = snapshot.height;
       this.drawTable(snapshot.width, snapshot.height);
-      this.drawParticles(snapshot);
+    }
+    if (this.spriteParticles) {
+      this.drawSpriteParticles(this.spriteParticles, snapshot);
     }
     this.drawControl(snapshot);
     for (const afterglow of afterglows) {
@@ -347,7 +383,8 @@ export class PixiRenderer {
   }
 
   setParticleRimWidth(width: number) {
-    this.particleRimWidthPercent = Math.max(5, Math.min(width, 100));
+    const [min, max] = SETTING_RANGES.particleRimWidth;
+    this.particleRimWidthPercent = Math.max(min, Math.min(width, max));
     this.spriteParticles?.setRimWidth(this.particleRimWidthPercent);
   }
 
@@ -361,7 +398,8 @@ export class PixiRenderer {
   }
 
   setParticleGlowVividness(vividness: number) {
-    this.particleGlowVividness = Math.max(0, Math.min(vividness, 2));
+    const [min, max] = SETTING_RANGES.particleGlowVividness;
+    this.particleGlowVividness = Math.max(min, Math.min(vividness, max));
     this.particleGlowTargets = [];
   }
 
@@ -377,7 +415,67 @@ export class PixiRenderer {
     this.ballRimEnabled = enabled;
   }
 
-  // PoC shapes and motion effects; the `graphics` particle path ignores them.
+  // The round Ball's skin from the settings: `off`, or a marble, the strobe
+  // disc or a simple design, in its colour way and with or without gloss;
+  // made once here and kept until one of the three changes.
+  setBallSkinChoice(choice: BallSkinChoice, color: ParticleSkinColor = 'own', gloss = true) {
+    const key = choice === 'off' ? 'off' : `${choice}:${color}:${gloss ? 'gloss' : 'matt'}`;
+    if (key === this.ballSkinKey) {
+      return;
+    }
+    this.ballSkinKey = key;
+    this.setBallSkin(choice === 'off' ? null : ballSkinFor(choice, color, gloss));
+  }
+
+  // `?spinblur=off` keeps the pattern sharp at any spin (for comparison).
+  setBallSkinSpinBlur(enabled: boolean) {
+    this.ballSkinSpinBlur = enabled;
+  }
+
+  // A skin from any source; the renderer owns it from here and destroys it
+  // when it is replaced.
+  setBallSkin(skin: BallSkin | null) {
+    if (this.ballSkin) {
+      destroyBallSkin(this.ballSkin);
+    }
+    this.ballSkin = skin;
+    // Never left holding a destroyed texture.
+    this.ballSkinGround.texture = skin?.ground?.texture ?? Texture.EMPTY;
+    this.ballSkinPattern.texture = skin?.pattern.texture ?? Texture.EMPTY;
+    this.ballSkinMilk.texture = skin?.milk?.texture ?? Texture.EMPTY;
+    this.ballSkinLight.texture = skin?.light?.texture ?? Texture.EMPTY;
+  }
+
+  // For the debug overlay: `marble:swirl`, or null without a skin.
+  // With the blur on screen: `marble:swirl spin_blur=0.13` (the arc in
+  // radians of the copy shown, 0 for the sharp one) or `spin_blur=off`.
+  get ballSkinLabel() {
+    const skin = this.ballSkin;
+    if (!skin) {
+      return null;
+    }
+    if (skin.spinBlur.length === 0) {
+      return skin.label;
+    }
+    const arc = this.ballSkinBlurIndex < 0 ? 0 : skin.spinBlur[this.ballSkinBlurIndex].arc;
+    return `${skin.label} spin_blur=${this.ballSkinSpinBlur ? arc.toFixed(3) : 'off'}`;
+  }
+
+  // The dots' marble prototype (`?pskin=`, `?pskincolor=`).
+  setParticleSkin(choice: ParticleSkinChoice, color: ParticleSkinColor, gloss: boolean) {
+    this.particleSkin = choice;
+    this.particleSkinColor = color;
+    this.particleSkinGloss = gloss;
+    this.spriteParticles?.setSkin(choice === 'off' ? null : choice, color, gloss);
+  }
+
+  // For the debug overlay: `swirl:tint texels=90` (with ` gloss=off`), or
+  // null while off.
+  get particleSkinLabel() {
+    return this.spriteParticles?.skinLabel ?? null;
+  }
+
+  // The dots' shape and motion effects.
   setParticleFx(fx: MotionFx) {
     this.particleFx = fx;
     if (!fx.afterglow) {
@@ -427,69 +525,7 @@ export class PixiRenderer {
     });
   }
 
-  private drawParticles(snapshot: WorldSnapshot) {
-    this.particles.clear();
-    this.ensureParticleColors(snapshot.particles.length);
-
-    for (let index = 0; index < snapshot.particles.length; index += 1) {
-      const dot = snapshot.particles[index];
-      // A resting dot (`Physical collision` entry) is not drawn.
-      if (!dot.visible) {
-        continue;
-      }
-      const baseColor = this.particleBaseColors[index];
-      let color = baseColor;
-
-      if (this.particleBrightnessResponse > 0) {
-        color = speedColor(
-          dot.speed,
-          baseColor,
-          this.particleBrightnessResponse,
-          this.particleGlowMode,
-          this.particleGlowVividness,
-          index,
-        );
-      }
-
-      if (this.particleLeaderVisible && index === 0) {
-        this.particles.circle(dot.x, dot.y, dot.radius * LEADER_HALO_SCALE).fill({
-          color: LEADER_COLOR,
-          alpha: LEADER_HALO_ALPHA,
-        });
-        color = LEADER_COLOR;
-      }
-
-      this.drawParticle(dot.x, dot.y, dot.radius, color, index === 0);
-    }
-  }
-
-  private drawParticle(
-    x: number,
-    y: number,
-    radius: number,
-    color: number,
-    isLeader: boolean,
-  ) {
-    const rimAlpha = scaledAlpha(
-      this.particleLeaderVisible && isLeader ? LEADER_RIM_ALPHA : PARTICLE_RIM_ALPHA,
-      this.particleFx.opacity,
-    );
-    const rimWidth = radius * (this.particleRimWidthPercent / 100);
-
-    if (this.particleRimWidthPercent >= 100) {
-      this.particles.circle(x, y, radius).fill({ color, alpha: rimAlpha });
-      return;
-    }
-
-    const rimRadius = Math.max(radius - rimWidth / 2, 0.001);
-    this.particles.circle(x, y, rimRadius).stroke({
-      color,
-      width: rimWidth,
-      alpha: rimAlpha,
-    });
-  }
-
-  // Same colors and alphas as drawParticles, written into sprites.
+  // Dot colours and alphas, written into sprites.
   private drawSpriteParticles(layer: SpriteParticleLayer, snapshot: WorldSnapshot) {
     const particles = snapshot.particles;
     const count = particles.length;
@@ -544,10 +580,12 @@ export class PixiRenderer {
     if (this.ballSparkle) {
       this.ballSparkle.visible = false;
     }
+    this.ballSkinView.visible = false;
     if (!ball.visible) {
       this.ballTrailHistory.clear();
       this.ballTrail.clear();
       this.setBallAfterglow(null, 0, 0);
+      this.gripRingFade = 0;
       return;
     }
 
@@ -629,6 +667,8 @@ export class PixiRenderer {
           });
         }
       }
+    } else if (shape === 'circle' && this.ballSkin) {
+      this.drawBallSkin(this.ballSkin, ball, style.skinTint ?? style.fill);
     } else if (shape === 'circle') {
       this.control
         .circle(ball.x, ball.y, ball.radius * 1.04)
@@ -670,10 +710,13 @@ export class PixiRenderer {
       this.ballSparkle.tint = style.highlight;
       this.ballSparkle.alpha = scaledAlpha(BALL_SPARKLE_ALPHA, this.ballFx.opacity);
     }
-    this.control.circle(ball.x, ball.y, Math.max(ball.radius * 0.16, 4)).fill({
-      color: style.center,
-      alpha: style.centerAlpha,
-    });
+    if (!this.ballSkinView.visible) {
+      this.control.circle(ball.x, ball.y, Math.max(ball.radius * 0.16, 4)).fill({
+        color: style.center,
+        alpha: style.centerAlpha,
+      });
+    }
+    this.drawGripRing(ball, snapshot.gripRing, now);
 
     if (this.ballFx.afterglow) {
       const seconds = this.ballGlowAt < 0 ? 0 : Math.max(now - this.ballGlowAt, 0) / 1000;
@@ -692,6 +735,74 @@ export class PixiRenderer {
       this.ballRays.tint = style.highlight;
       this.ballRays.alpha = rayAlpha(factor);
     }
+  }
+
+  // The skin in place of the flat round Ball. The pattern always shows the
+  // Ball's physical angle: it is a picture of the body itself, so the card's
+  // `Turn` does not apply. The light stays put.
+  // `tint`: the Ball's palette colour, for a skin drawn in greys.
+  private drawBallSkin(skin: BallSkin, ball: WorldSnapshot['controlBall'], tint: number) {
+    const alpha = scaledAlpha(1, this.ballFx.opacity);
+    this.ballSkinView.visible = true;
+    // The pattern blurred along the turn of one physics step: fast spin
+    // blends its colours into rings.
+    const arc = Math.abs(ball.spin ?? 0) * FIXED_STEP_SECONDS * SPIN_BLUR_SHUTTER;
+    const index = this.ballSkinSpinBlur && skin.spinBlur.length > 0
+      ? spinBlurIndex(arc, skin.spinBlur.map((level) => level.arc))
+      : -1;
+    this.ballSkinBlurIndex = index;
+    const pattern = index < 0 ? skin.pattern : skin.spinBlur[index].picture;
+    if (this.ballSkinPattern.texture !== pattern.texture) {
+      this.ballSkinPattern.texture = pattern.texture;
+    }
+    placeSkinSprite(this.ballSkinPattern, pattern, ball, ball.angle, alpha);
+    this.ballSkinPattern.tint = skin.tinted ? tint : 0xffffff;
+    this.ballSkinMilk.visible = skin.milk !== null;
+    if (skin.milk) {
+      const milk = index < 0 || index >= skin.milkBlur.length ? skin.milk : skin.milkBlur[index];
+      if (this.ballSkinMilk.texture !== milk.texture) {
+        this.ballSkinMilk.texture = milk.texture;
+      }
+      placeSkinSprite(this.ballSkinMilk, milk, ball, ball.angle, alpha);
+    }
+    this.ballSkinGround.visible = skin.ground !== null;
+    if (skin.ground) {
+      placeSkinSprite(this.ballSkinGround, skin.ground, ball, 0, alpha);
+    }
+    this.ballSkinLight.visible = skin.light !== null;
+    if (skin.light) {
+      placeSkinSprite(this.ballSkinLight, skin.light, ball, 0, alpha);
+    }
+  }
+
+  private drawGripRing(
+    ball: WorldSnapshot['controlBall'],
+    ring: WorldSnapshot['gripRing'],
+    now: number,
+  ) {
+    const seconds = this.gripRingAt < 0 ? 0 : Math.min((now - this.gripRingAt) / 1000, 0.1);
+    this.gripRingAt = now;
+    if (ring) {
+      this.gripRingRadius = ring.radius;
+    }
+    const target = ring ? (ring.turning ? 1 : GRIP_RING_IDLE) : 0;
+    this.gripRingFade += (target - this.gripRingFade) * (1 - Math.exp(-seconds / GRIP_RING_FADE_SECONDS));
+    if (this.gripRingFade < 0.01 || this.gripRingRadius <= 0) {
+      return;
+    }
+    const radius = this.gripRingRadius;
+    const alpha = GRIP_RING_ALPHA * this.gripRingFade;
+    this.control.circle(ball.x, ball.y, radius).stroke({ color: 0xffffff, width: 1.5, alpha });
+    const inner = radius - GRIP_RING_MARK_LENGTH;
+    for (let index = 0; index < GRIP_RING_MARKS; index += 1) {
+      const angle = ball.angle + (index * 2 * Math.PI) / GRIP_RING_MARKS;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      this.control
+        .moveTo(ball.x + cos * inner, ball.y + sin * inner)
+        .lineTo(ball.x + cos * radius, ball.y + sin * radius);
+    }
+    this.control.stroke({ color: 0xffffff, width: 2, alpha, cap: 'round' });
   }
 
   // Stamps a disc at last frame's position and a band from there to here,
@@ -870,6 +981,8 @@ function ballStyle(palette: BallPalette): BallStyle {
         strokeAlpha: 0.72,
         center: 0x05070d,
         centerAlpha: 0.92,
+        // Dark smoky glass: the slate of its highlight.
+        skinTint: 0x586586,
       };
     case 'green':
       return {
@@ -982,6 +1095,19 @@ function ballStyle(palette: BallPalette): BallStyle {
 
 // Shape `Opacity`: the body's own alphas times the multiplier, up to 1.
 // The rim stroke keeps its alpha.
+function placeSkinSprite(
+  sprite: Sprite,
+  picture: SkinPicture,
+  ball: WorldSnapshot['controlBall'],
+  rotation: number,
+  alpha: number,
+) {
+  sprite.position.set(ball.x, ball.y);
+  sprite.rotation = rotation;
+  sprite.scale.set(ball.radius / picture.discRadius);
+  sprite.alpha = alpha;
+}
+
 function withOpacity(style: BallStyle, opacity: number): BallStyle {
   if (opacity === 1) {
     return style;

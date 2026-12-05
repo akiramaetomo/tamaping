@@ -7,6 +7,7 @@
   --accent-preset: #8ee8d0;
   --accent-mode: #9ccfff;
   --accent-ball: #c6b7ff;
+  --accent-spin: #f2a6ee;
   --accent-particles: #91e2c9;
   --accent-interaction: #ffb4c0;
   --accent-audio: #ffd689;
@@ -284,6 +285,7 @@ button:disabled {
 .hud__tab[data-tab="preset"] { --tab-accent: var(--accent-preset); }
 .hud__tab[data-tab="mode"] { --tab-accent: var(--accent-mode); }
 .hud__tab[data-tab="ball"] { --tab-accent: var(--accent-ball); }
+.hud__tab[data-tab="spin"] { --tab-accent: var(--accent-spin); }
 .hud__tab[data-tab="particles"] { --tab-accent: var(--accent-particles); }
 .hud__tab[data-tab="interaction"] { --tab-accent: var(--accent-interaction); }
 .hud__tab[data-tab="audio"] { --tab-accent: var(--accent-audio); }
@@ -292,14 +294,14 @@ button:disabled {
 
 /* Card tabs use the same accent as their card, like the My tab. */
 .hud__tab[data-tab]:is(
-  [data-tab="preset"], [data-tab="mode"], [data-tab="ball"], [data-tab="particles"],
+  [data-tab="preset"], [data-tab="mode"], [data-tab="ball"], [data-tab="spin"], [data-tab="particles"],
   [data-tab="interaction"], [data-tab="audio"], [data-tab="utility"], [data-tab="snap"]
 ) {
   color: var(--tab-accent);
 }
 
 .hud__tab[data-tab]:is(
-  [data-tab="preset"], [data-tab="mode"], [data-tab="ball"], [data-tab="particles"],
+  [data-tab="preset"], [data-tab="mode"], [data-tab="ball"], [data-tab="spin"], [data-tab="particles"],
   [data-tab="interaction"], [data-tab="audio"], [data-tab="utility"], [data-tab="snap"]
 )[aria-selected="true"] {
   border-color: color-mix(in srgb, var(--tab-accent) 66%, transparent);
@@ -669,8 +671,11 @@ button:disabled {
 
 .hud__audio-tabs {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
+  /* A line under the voice tabs parts them from the voice's rows. */
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgb(255 214 137 / 26%);
 }
 
 .hud__audio-tab {
@@ -799,6 +804,10 @@ button:disabled {
   --group-bg: rgb(18 14 34 / 24%);
 }
 
+.pinned-settings .hud__group--spin {
+  --group-bg: rgb(32 12 32 / 24%);
+}
+
 .pinned-settings .hud__group--particles {
   --group-bg: rgb(8 28 25 / 24%);
 }
@@ -821,6 +830,12 @@ button:disabled {
   --group-border: rgb(179 156 255 / 32%);
   --group-bg: rgb(18 14 34 / 68%);
   --group-accent: var(--accent-ball);
+}
+
+.hud__group--spin {
+  --group-border: rgb(242 166 238 / 32%);
+  --group-bg: rgb(32 12 32 / 68%);
+  --group-accent: var(--accent-spin);
 }
 
 .hud__group--particles {
@@ -871,6 +886,7 @@ button:disabled {
 .hud__my-items [data-source="preset"] { --source-accent: var(--accent-preset); }
 .hud__my-items [data-source="mode"] { --source-accent: var(--accent-mode); }
 .hud__my-items [data-source="ball"] { --source-accent: var(--accent-ball); }
+.hud__my-items [data-source="spin"] { --source-accent: var(--accent-spin); }
 .hud__my-items [data-source="particles"] { --source-accent: var(--accent-particles); }
 .hud__my-items [data-source="interaction"] { --source-accent: var(--accent-interaction); }
 .hud__my-items [data-source="audio"] { --source-accent: var(--accent-audio); }
@@ -1125,6 +1141,10 @@ button:disabled {
 .hud__link-name {
   grid-column: 4;
   min-width: 68px;
+}
+
+.hud__control--select.is-noted select {
+  opacity: 0.55;
 }
 
 .hud__toggle.is-disabled {
@@ -1572,6 +1592,7 @@ button:disabled {
   box-shadow: 0 0 0 2px rgb(142 232 208 / 14%), 0 8px 20px rgb(0 0 0 / 22%);
 }
 
+/* Phone layout: keep in step with PHONE_LAYOUT_QUERY in DotpingApp.ts. */
 @media (max-width: 760px) {
   .hud {
     top: auto;
@@ -1813,4 +1834,139 @@ button:disabled {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* Value texts never wrap: a row whose value is longer than a number sets its
+   own value column width (`valueWidth` in settingControls.ts) instead. Kept
+   last so it wins over the card, My Panel and pinned layouts above. */
+.hud__value {
+  white-space: nowrap;
+}
+
+.hud .hud__control.hud__control--wide-value,
+.pinned-settings .hud__control.hud__control--wide-value {
+  grid-template-columns: minmax(64px, 0.55fr) minmax(72px, 1fr) max(var(--value-width), 42px);
+}
+
+@media (min-width: 761px) {
+  .hud .hud__control.hud__control--wide-value,
+  .pinned-settings .hud__control.hud__control--wide-value {
+    grid-template-columns: minmax(150px, 0.45fr) minmax(190px, 1fr) max(var(--value-width), 72px);
+  }
+}
+
+/* Two short choices side by side on one row (the spin sound's `Wave 1` and
+   `Wave 2`): each keeps its label and select, at half the width. */
+.hud__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Room for the second row's My Panel pick marker, left of its label. */
+  gap: 16px;
+}
+
+.hud .hud__pair .hud__control--select,
+.pinned-settings .hud__pair .hud__control--select {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+/* Marks above a slider (`L`, `0`, `R` over `Motor speed`): the slider sits in
+   a column under them and keeps its width. */
+.hud__scaled {
+  display: grid;
+  min-width: 0;
+}
+
+.hud__scale {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 4px;
+  color: #9fb4cf;
+  font-size: 10px;
+  line-height: 1;
+}
+
+/* Placed explicitly: the desktop layout puts a row's range input in column
+   2 of its grid, which here is the scale's column. */
+.hud__control .hud__scaled {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.hud__scale {
+  grid-row: 1;
+}
+
+/* PC and iPad: one size up (the phone keeps 10px). */
+@media (min-width: 761px) {
+  .hud__scale {
+    font-size: 12px;
+  }
+}
+
+.hud__control .hud__scaled input[type="range"],
+.lab-field .hud__scaled input[type="range"] {
+  grid-column: 1;
+  grid-row: 2;
+  width: 100%;
+}
+
+/* `Spin by hand` and `Motor` side by side: each checkbox right after its
+   label. */
+.hud__pair--toggles .hud__toggle {
+  justify-content: start;
+  gap: 10px;
+}
+
+/* The Spin card's rows share a wide value column (`1000 rpm`); on a phone
+   the label column keeps room for `Motor speed` on one line. */
+@media (max-width: 760px) {
+  .hud .hud__group--spin .hud__control.hud__control--wide-value {
+    grid-template-columns: minmax(92px, 0.6fr) minmax(72px, 1fr) max(var(--value-width), 42px);
+  }
+}
+
+/* The Particles card's `Skin` row: the design on the row itself, then its
+   colours and `Gloss` on the lines under it, each in the select column so
+   they line up with `Skin` and `Color` (spec `Proposed: one skin vocabulary
+   for the Ball and the dots`, layout). The columns repeat those of
+   `.hud__control--select` at each width. */
+.hud__skin-sub {
+  display: grid;
+  grid-template-columns: minmax(112px, 0.75fr) minmax(148px, 1.25fr);
+  gap: 6px;
+  align-items: center;
+}
+
+.hud__skin-sub > * {
+  grid-column: 2;
+}
+
+.hud__skin-sub > .hud__control--select {
+  display: flex;
+  align-items: center;
+}
+
+/* The colours' select has no label of its own on the card. */
+.hud__skin-sub > .hud__control--select > span:empty {
+  display: none;
+}
+
+.hud__skin-sub > .hud__toggle {
+  justify-content: start;
+  gap: 10px;
+}
+
+.pinned-settings .hud__skin-sub {
+  grid-template-columns: minmax(118px, 0.72fr) minmax(150px, 1.28fr);
+}
+
+@media (min-width: 761px) {
+  .hud__skin-sub {
+    grid-template-columns: minmax(160px, 0.45fr) minmax(384px, 1.55fr);
+    gap: 4px 8px;
+  }
+
+  .pinned-settings .hud__skin-sub {
+    grid-template-columns: minmax(136px, 0.58fr) minmax(230px, 1.22fr);
+  }
 }

@@ -1,5 +1,5 @@
 import type { ImpactEvent } from '../sim/physicsWorld';
-import type { AudioWaveform, DotpingSettings } from '../sim/settings';
+import { SETTING_RANGES, type AudioWaveform, type DotpingSettings } from '../sim/settings';
 import {
   DEFAULT_ATTACK_TEST_MODE,
   DEFAULT_LOOKAHEAD_MS,
@@ -15,6 +15,13 @@ import {
   type TriggerShape,
   type TriggerTestMode,
 } from './triggerTiming';
+import {
+  DEFAULT_AUDIO_OUTPUT,
+  speakerGains,
+  voicePan,
+  type AudioOutput,
+} from './stereoOutput';
+import { SpinVoice, type SpinSoundTuning } from './spinSound';
 
 type AudioTuning = Pick<
   DotpingSettings,
@@ -26,10 +33,13 @@ type AudioTuning = Pick<
   | 'audioParticleFrequencyHz'
   | 'audioParticleFrequencySpread'
   | 'audioParticleDurationMs'
+  | 'audioBallVolume'
+  | 'audioParticleVolume'
 >;
 
 export type AudioDiagnostics = {
   enabled: boolean;
+  output: AudioOutput;
   contextState: AudioContextState | 'none' | 'unavailable' | 'error';
   lastResumeStatus: 'not_requested' | 'pending' | 'resolved' | 'rejected' | 'skipped_disabled';
   resumeAttempts: number;
@@ -119,6 +129,11 @@ type ActiveVoice = {
   oscillator: OscillatorNode;
   filter: BiquadFilterNode;
   gain: GainNode;
+  // Only in stereo output.
+  panner: StereoPannerNode | null;
+  // Share of the voice on each speaker (1 and 1 in mono).
+  leftShare: number;
+  rightShare: number;
   fallbackTimer: number;
   startedAt: number;
   durationSeconds: number;
@@ -139,16 +154,15 @@ type FamilyTuning = {
   frequencyHz: number;
   frequencySpread: number;
   durationSeconds: number;
+  // `Volume`: a gain factor on every voice of the family (0 = `Off`).
+  volume: number;
   frequencyTable: number[];
   frequencyCursor: number;
 };
 
-const MIN_FREQUENCY_HZ = 30;
-const MAX_FREQUENCY_HZ = 10000;
-const MIN_FREQUENCY_SPREAD = 1;
-const MAX_FREQUENCY_SPREAD = 2;
-const MIN_DURATION_MS = 1;
-const MAX_DURATION_MS = 1000;
+const [MIN_FREQUENCY_HZ, MAX_FREQUENCY_HZ] = SETTING_RANGES.audioFrequencyHz;
+const [MIN_FREQUENCY_SPREAD, MAX_FREQUENCY_SPREAD] = SETTING_RANGES.audioFrequencySpread;
+const [MIN_DURATION_MS, MAX_DURATION_MS] = SETTING_RANGES.audioDurationMs;
 const FREQUENCY_TABLE_SIZE = 18;
 const SILENCE_GAIN = 0.0001;
 const STOLEN_RATE_WINDOW_MS = 1000;
@@ -163,6 +177,7 @@ const TABLE_SHAPE = [
 export class AudioEngine {
   private context: AudioContext | null = null;
   private enabled = true;
+  private output: AudioOutput = DEFAULT_AUDIO_OUTPUT;
   private voices = 0;
   private activeVoices: ActiveVoice[] = [];
   private voiceId = 0;
@@ -193,6 +208,8 @@ export class AudioEngine {
   private silentFramesNoSelectedImpacts = 0;
   private silentFramesVoiceCapFull = 0;
   private lastFrame: FrameAudioDiagnostics = createEmptyFrameDiagnostics();
+  // The spin sound's two oscillators, outside the impact voices' places.
+  private spinVoice: SpinVoice | null = null;
 
   get activeVoiceCount() {
     return this.voices;
@@ -215,6 +232,7 @@ export class AudioEngine {
 
     return {
       enabled: this.enabled,
+      output: this.output,
       contextState: this.context?.state ?? 'none',
       lastResumeStatus: this.lastResumeStatus,
       resumeAttempts: this.resumeAttempts,
@@ -284,6 +302,54 @@ export class AudioEngine {
 
   setEnabled(enabled: boolean) {
     this.enabled = enabled;
+    if (!enabled) {
+      this.stopSpin();
+    }
+  }
+
+  // The spin sound, once a frame: the Ball's spin (rad/s), the tuning and
+  // where the Ball is across the table (`impactPan`, used in stereo). It runs
+  // outside the impact voices' places, so impacts never cut it off.
+  playSpin(spin: number, tuning: SpinSoundTuning, place: number) {
+    if (!this.enabled || tuning.choice === 'off') {
+      this.stopSpin();
+      return;
+    }
+    const context = this.context;
+    if (!context || context.state !== 'running') {
+      return;
+    }
+    // `Output` changed while it sounds: the voice is made again for the new
+    // output (impacts take it from their next start).
+    const stereo = this.output === 'stereo';
+    if (this.spinVoice && this.spinVoice.stereo !== stereo) {
+      this.stopSpin();
+    }
+    this.spinVoice ??= new SpinVoice(context, context.destination, stereo);
+    this.spinVoice.update(spin, tuning, place);
+  }
+
+  // The spin sound's total gain now (0 when silent).
+  get spinLevel(): number {
+    return this.spinVoice?.level ?? 0;
+  }
+
+  // The spin sound's panner value now; null in mono or while it is silent.
+  get spinPan(): number | null {
+    return this.spinVoice?.pan ?? null;
+  }
+
+  // Fades the spin sound out. The next `playSpin` starts it again; the app
+  // calls this when its frame loop stops (a hidden page, a paused loop), or
+  // the voice would hold its last tone.
+  stopSpin() {
+    this.spinVoice?.stop();
+    this.spinVoice = null;
+  }
+
+  // Applies to voices started from now on; a sounding voice keeps its place.
+  setOutput(output: AudioOutput) {
+    this.output = output;
   }
 
   setTriggerTestMode(mode: TriggerTestMode) {
@@ -337,12 +403,14 @@ export class AudioEngine {
       frequencyHz: settings.audioBallFrequencyHz,
       frequencySpread: settings.audioBallFrequencySpread,
       durationMs: settings.audioBallDurationMs,
+      volume: settings.audioBallVolume,
     });
     this.particleTuning = updateFamilyTuning(this.particleTuning, {
       waveform: settings.audioParticleWaveform,
       frequencyHz: settings.audioParticleFrequencyHz,
       frequencySpread: settings.audioParticleFrequencySpread,
       durationMs: settings.audioParticleDurationMs,
+      volume: settings.audioParticleVolume,
     });
   }
 
@@ -417,6 +485,11 @@ export class AudioEngine {
     const gains: number[] = [];
     for (let index = 0; index < selected.length; index += 1) {
       const request = selected[index];
+      // `Volume` `Off`: the voice is chosen as before but not started, so
+      // the other family's choice and timing stay as they were.
+      if (!(this.tuningForFamily(request.family).volume > 0)) {
+        continue;
+      }
       if (this.activeVoiceCountByFamily(request.family) >= this.maxVoicesForFamily(request.family)) {
         const stoleVoice = this.stealVoiceForFamily(request.family, anchor);
         if (!stoleVoice) {
@@ -539,12 +612,17 @@ export class AudioEngine {
     const oscillator = context.createOscillator();
     const gain = context.createGain();
     const filter = context.createBiquadFilter();
+    const panner = this.output === 'stereo' ? context.createStereoPanner() : null;
+    const shares = speakerGains(this.output, impact.pan);
     const voice: ActiveVoice = {
       id: this.voiceId,
       family,
       oscillator,
       filter,
       gain,
+      panner,
+      leftShare: shares.left,
+      rightShare: shares.right,
       fallbackTimer: 0,
       startedAt: startTime,
       durationSeconds: duration,
@@ -559,7 +637,7 @@ export class AudioEngine {
     filter.frequency.value = 9000;
     filter.Q.value = 0.35;
 
-    const volume = impactVolume(impact.energy);
+    const volume = impactVolume(impact.energy) * tuning.volume;
     voice.volume = volume;
     const attack = resolveAttackShape(this.attackTestMode);
     const attackEnd = startTime + Math.min(attack.ms / 1000, duration);
@@ -577,7 +655,14 @@ export class AudioEngine {
 
     oscillator.connect(filter);
     filter.connect(gain);
-    gain.connect(context.destination);
+    if (panner) {
+      // The place where the sound started; it does not follow the body.
+      panner.pan.value = voicePan(impact.pan);
+      gain.connect(panner);
+      panner.connect(context.destination);
+    } else {
+      gain.connect(context.destination);
+    }
 
     oscillator.start(startTime);
     oscillator.stop(startTime + duration);
@@ -727,19 +812,28 @@ export class AudioEngine {
       voice.oscillator.disconnect();
       voice.filter.disconnect();
       voice.gain.disconnect();
+      voice.panner?.disconnect();
     } catch {
       // Some browsers may already have disconnected a node when a release path
       // races with the audio-ended callback.
     }
   }
 
+  // The louder speaker's sum, so stereo is judged per speaker (in mono both
+  // speakers carry every voice).
   private estimateActiveGainUpperBound() {
     const now = this.context?.currentTime ?? 0;
-    let total = 0;
+    let left = 0;
+    let right = 0;
     for (const voice of this.activeVoices) {
-      total += this.estimateVoiceGain(voice, now);
+      const gain = this.estimateVoiceGain(voice, now);
+      left += gain * voice.leftShare;
+      right += gain * voice.rightShare;
     }
-    return total;
+    // The spin sound: its share on each speaker (both in full in mono).
+    const spin = this.spinLevel;
+    const shares = speakerGains(this.output, this.spinVoice?.place ?? 0);
+    return Math.max(left + spin * shares.left, right + spin * shares.right);
   }
 
   private estimateVoiceGain(voice: ActiveVoice, now: number) {
@@ -803,6 +897,7 @@ function createFamilyTuning(
     frequencyHz: clamp(frequencyHz, MIN_FREQUENCY_HZ, MAX_FREQUENCY_HZ),
     frequencySpread: spread,
     durationSeconds: clamp(durationMs, MIN_DURATION_MS, MAX_DURATION_MS) / 1000,
+    volume: 1,
     frequencyTable: createFrequencyTable(spread),
     frequencyCursor: 0,
   };
@@ -815,8 +910,14 @@ function updateFamilyTuning(
     frequencyHz: number;
     frequencySpread: number;
     durationMs: number;
+    volume: number;
   },
 ): FamilyTuning {
+  // `Volume` alone keeps the pitch table and its place.
+  const volume = Number.isFinite(next.volume) ? Math.max(next.volume, 0) : 1;
+  if (current.volume !== volume) {
+    current = { ...current, volume };
+  }
   const frequencyHz = clamp(next.frequencyHz, MIN_FREQUENCY_HZ, MAX_FREQUENCY_HZ);
   const frequencySpread = clamp(next.frequencySpread, MIN_FREQUENCY_SPREAD, MAX_FREQUENCY_SPREAD);
   const durationSeconds = clamp(next.durationMs, MIN_DURATION_MS, MAX_DURATION_MS) / 1000;
@@ -835,6 +936,7 @@ function updateFamilyTuning(
     frequencyHz,
     frequencySpread,
     durationSeconds,
+    volume,
     frequencyTable: frequencySpread === current.frequencySpread
       ? current.frequencyTable
       : createFrequencyTable(frequencySpread),

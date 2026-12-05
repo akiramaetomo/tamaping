@@ -131,3 +131,24 @@ test('runtime-only settings do not turn an applied preset into Modified', () => 
 
   assert.equal(presetEditOutcome(runtimeOnly, applied, 'factory:x'), 'applied');
 });
+
+// Structure audit F2 (2026-11-28): the Modified comparison goes field by
+// field, so the order a preset object was built in does not matter.
+test('preset equality ignores key order but keeps missing and empty My Panel apart', async () => {
+  const { presetSettingsEqual } = await import('../.test-build/app/presetValues.js');
+  const preset = presetFromSettings(DEFAULT_SETTINGS, 'audio');
+  const reversed = Object.fromEntries(Object.entries(preset).reverse());
+  assert.notEqual(JSON.stringify(reversed), JSON.stringify(preset));
+  assert.equal(presetSettingsEqual(reversed, preset), true);
+  assert.equal(presetSettingsEqual({ ...preset, particleCount: preset.particleCount + 1 }, preset), false);
+  assert.equal(presetSettingsEqual({ ...preset, pinnedGroup: null }, preset), false);
+  const withRows = presetFromSettings(DEFAULT_SETTINGS, null, ['ball.size']);
+  const emptyRows = presetFromSettings(DEFAULT_SETTINGS, null, []);
+  const noRows = presetFromSettings(DEFAULT_SETTINGS, null);
+  assert.equal(presetSettingsEqual(emptyRows, noRows), false);
+  assert.equal(presetSettingsEqual(withRows, emptyRows), false);
+  assert.equal(presetSettingsEqual(withRows, presetFromSettings(DEFAULT_SETTINGS, null, ['ball.size'])), true);
+  const snapped = presetFromSettings(DEFAULT_SETTINGS, null, undefined, [DEFAULT_SETTINGS]);
+  assert.equal(presetSettingsEqual(snapped, noRows), false);
+  assert.equal(presetSettingsEqual(snapped, presetFromSettings(DEFAULT_SETTINGS, null, undefined, [DEFAULT_SETTINGS])), true);
+});

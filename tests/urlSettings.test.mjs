@@ -12,6 +12,8 @@ test('url settings keep defaults without diagnostic parameters', () => {
 });
 
 test('url settings read the Rapier length unit with a 1000 cap', () => {
+  assert.equal(DEFAULT_SETTINGS.rapierLengthUnit, 10);
+  assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?lu=1').rapierLengthUnit, 1);
   assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?lu=10').rapierLengthUnit, 10);
   assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?rapierLengthUnit=25&lu=10').rapierLengthUnit, 25);
   assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?lu=5000').rapierLengthUnit, 1000);
@@ -25,13 +27,9 @@ test('url settings read the Rapier length unit with a 1000 cap', () => {
   }
 });
 
-test('url settings accept only known collider layouts', () => {
-  assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?cl=single').colliderLayout, 'single');
-  assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?colliderLayout=split&cl=single').colliderLayout, 'split');
-  assert.equal(
-    settingsFromUrl(DEFAULT_SETTINGS, '?cl=triple').colliderLayout,
-    DEFAULT_SETTINGS.colliderLayout,
-  );
+test('url settings ignore the removed collider layout switch', () => {
+  // `?cl=split` (two colliders per body) was removed on 2026-11-28.
+  assert.deepEqual(settingsFromUrl(DEFAULT_SETTINGS, '?cl=split'), DEFAULT_SETTINGS);
 });
 
 test('url settings accept only known overlap engines', () => {
@@ -54,8 +52,7 @@ test('url settings accept only known overlap engines', () => {
   assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?physfps=fast').physicalTargetFps, 60);
 });
 
-test('url settings accept only known particle renderers', () => {
-  assert.equal(DEFAULT_SETTINGS.particleRenderer, 'sprite');
+test('url settings accept only known drawing options', () => {
   assert.equal(DEFAULT_SETTINGS.rayDrawing, 'mesh');
   assert.equal(DEFAULT_SETTINGS.canvasAntialias, false);
   assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?aa=off').canvasAntialias, false);
@@ -64,15 +61,8 @@ test('url settings accept only known particle renderers', () => {
   assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?rays=quad').rayDrawing, 'quad');
   assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?rayDrawing=quad&rays=mesh').rayDrawing, 'quad');
   assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?rays=sprite').rayDrawing, 'mesh');
-  assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?pr=graphics').particleRenderer, 'graphics');
-  assert.equal(
-    settingsFromUrl(DEFAULT_SETTINGS, '?particleRenderer=sprite&pr=graphics').particleRenderer,
-    'sprite',
-  );
-  assert.equal(
-    settingsFromUrl(DEFAULT_SETTINGS, '?pr=canvas').particleRenderer,
-    DEFAULT_SETTINGS.particleRenderer,
-  );
+  // `?pr=graphics` (the Graphics-drawn dots) was removed on 2026-11-28.
+  assert.deepEqual(settingsFromUrl(DEFAULT_SETTINGS, '?pr=graphics'), DEFAULT_SETTINGS);
 });
 
 test('url debug parameters open the debug overlay', () => {
@@ -131,4 +121,14 @@ test('url fx parameter turns the PoC motion effects on for dots and ball', () =>
   const glow = settingsFromUrl(DEFAULT_SETTINGS, '?fx=afterglow');
   assert.equal(glow.particleFxAfterglow && glow.ballFxAfterglow, true);
   assert.equal(glow.particleFxTrail || glow.ballFxTrail, false);
+});
+
+test('url fx=swerve and fx=flick open the spin scene with Spin by hand; twist and rub belong to Spin Lab', () => {
+  const swerve = settingsFromUrl(DEFAULT_SETTINGS, '?fx=swerve');
+  assert.equal(swerve.ballSpinByHand, true);
+  assert.equal(swerve.controlBallRadius, 60);
+  const flick = settingsFromUrl(DEFAULT_SETTINGS, '?fx=flick');
+  assert.deepEqual(flick, swerve);
+  assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?fx=twist').ballSpinByHand, false);
+  assert.deepEqual(settingsFromUrl(DEFAULT_SETTINGS, '?fx=rub'), settingsFromUrl(DEFAULT_SETTINGS, ''));
 });

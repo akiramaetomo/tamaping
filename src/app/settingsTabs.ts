@@ -4,6 +4,7 @@ export type SettingsCardId =
   | 'preset'
   | 'mode'
   | 'ball'
+  | 'spin'
   | 'particles'
   | 'interaction'
   | 'audio'
@@ -17,6 +18,7 @@ export const SETTINGS_TABS: ReadonlyArray<readonly [SettingsTabId, string]> = [
   ['preset', 'Preset'],
   ['mode', 'Mode'],
   ['ball', 'Ball'],
+  ['spin', 'Spin'],
   ['particles', 'Particles'],
   ['interaction', 'Interaction'],
   ['audio', 'Audio'],

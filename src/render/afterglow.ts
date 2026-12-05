@@ -19,7 +19,7 @@ import {
   afterglowDecay,
 } from './motionFx';
 
-// Afterglow (PoC): screen-sized buffers that hold, per pixel, light (rgb)
+// Afterglow: screen-sized buffers that hold, per pixel, light (rgb)
 // and how long the glow there has left to live (alpha).
 //
 // - The glow buffer is kept between frames (read from one buffer, written

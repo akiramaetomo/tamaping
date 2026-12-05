@@ -37,7 +37,7 @@ function slots(...values) {
 test('four slots, a schema newer than the 0.2.9 files', () => {
   assert.equal(PRESET_SNAPSHOT_COUNT, 4);
   assert.equal(emptySnapshotSlots().length, 4);
-  assert.equal(PRESET_EXPORT_SCHEMA_VERSION, 15);
+  assert.equal(PRESET_EXPORT_SCHEMA_VERSION, 17);
 });
 
 test('a snapshot holds the preset values without pin, rows or snapshots', () => {

@@ -1,10 +1,13 @@
-// Trial engine for `Independent overlap` particles (spec `Proposed Physics
-// Load Reduction`, step (b), `?ov=js`). Particles never touch each other, so
+// The TS engine for `Independent overlap` particles, the default since
+// 2026-11-19 (spec `Proposed Physics Load Reduction`, step (b); `?ov=rapier`
+// brings back Rapier for comparison). Particles never touch each other, so
 // the only contacts are the control Ball and the four walls: the work is one
 // Ball times N particles per step, with no broad-phase. Pure code, no Rapier
 // or DOM; the Ball itself stays a Rapier body and is passed in per step.
 
 import { BallImpactWalk, type BallEnd } from './ballImpacts';
+import { impactPan } from './impactPan';
+import { wallFrictionBounce } from './wallFriction';
 import {
   DISC_INERTIA,
   OVERLAP_ITERATIONS,
@@ -39,7 +42,12 @@ export type OverlapParams = {
   restitution: number;
   // `Wall Bounce`.
   wallRestitution: number;
+  // `Wall friction` (0 to 1); a wall grips a body by this times the body's
+  // own `Friction`. Optional for callers that predate it (0: no grip).
+  wallFriction?: number;
   linearDamping: number;
+  // `Spin damping` of the particles; optional for callers that predate it.
+  angularDamping?: number;
   // `surface`: a Ball that reaches a particle within the step stops at it
   // (when not given; the app's default is `impact`). `sink`: only a Ball that moves further than its own radius
   // does; a slower one moves into the particle and is pushed out over the
@@ -52,6 +60,9 @@ export type OverlapParams = {
 export type OverlapImpact = {
   kind: 'particle-wall' | 'ball-particle' | 'ball-wall';
   energy: number;
+  // Where it happened across the table, -1 left wall to 1 right wall
+  // (`impactPan`).
+  pan: number;
 };
 
 const WALL_LEFT = 1;
@@ -76,6 +87,10 @@ export class OverlapParticles {
   // Relative speed before that push. Rapier reports a contact the step
   // before it resolves it, so its event energy is the approach speed.
   readonly ballHitEnergy: Float64Array;
+  // Velocity that Ball Gravity added this step; a bounce leaves it out (see
+  // `ImpactParticles`). Written by the caller before the step, 0 otherwise.
+  readonly pullX: Float64Array;
+  readonly pullY: Float64Array;
   private readonly impactWalk: BallImpactWalk;
   // Contact scratch, reused every step.
   private contactIndex = new Int32Array(64);
@@ -103,6 +118,8 @@ export class OverlapParticles {
     this.wallTouch = new Uint8Array(count);
     this.ballPushed = new Uint8Array(count);
     this.ballHitEnergy = new Float64Array(count);
+    this.pullX = new Float64Array(count);
+    this.pullY = new Float64Array(count);
     this.impactWalk = new BallImpactWalk(this);
   }
 
@@ -130,6 +147,12 @@ export class OverlapParticles {
       for (let index = 0; index < this.count; index += 1) {
         this.vx[index] *= damping;
         this.vy[index] *= damping;
+      }
+    }
+    const spinDamping = 1 / (1 + dt * (params.angularDamping ?? 0));
+    if (spinDamping !== 1) {
+      for (let index = 0; index < this.count; index += 1) {
+        this.angvel[index] *= spinDamping;
       }
     }
   }
@@ -310,6 +333,7 @@ export class OverlapParticles {
     const narrowX = right <= left;
     const narrowY = bottom <= top;
     const bounce = params.wallRestitution;
+    const grip = (params.wallFriction ?? 0) * params.friction;
     const touchLimit = ball ? ball.radius + r + TOUCH_DISTANCE : 0;
 
     for (let index = 0; index < this.count; index += 1) {
@@ -327,13 +351,25 @@ export class OverlapParticles {
         walls |= WALL_LEFT;
         if (x < left) {
           x = Math.min(left + (left - x) * bounce, right);
+          const before = vx;
           vx = bounceSpeed(Math.abs(vx), bounce);
+          if (grip > 0) {
+            const after = wallFrictionBounce(vx, vy, this.angvel[index], r, 1, 0, Math.abs(vx - before), grip);
+            vy = after.vy;
+            this.angvel[index] = after.angvel;
+          }
         }
       } else if (x >= right - TOUCH_DISTANCE) {
         walls |= WALL_RIGHT;
         if (x > right) {
           x = Math.max(right - (x - right) * bounce, left);
+          const before = vx;
           vx = -bounceSpeed(Math.abs(vx), bounce);
+          if (grip > 0) {
+            const after = wallFrictionBounce(vx, vy, this.angvel[index], r, -1, 0, Math.abs(vx - before), grip);
+            vy = after.vy;
+            this.angvel[index] = after.angvel;
+          }
         }
       }
 
@@ -343,13 +379,25 @@ export class OverlapParticles {
         walls |= WALL_TOP;
         if (y < top) {
           y = Math.min(top + (top - y) * bounce, bottom);
+          const before = vy;
           vy = bounceSpeed(Math.abs(vy), bounce);
+          if (grip > 0) {
+            const after = wallFrictionBounce(vx, vy, this.angvel[index], r, 0, 1, Math.abs(vy - before), grip);
+            vx = after.vx;
+            this.angvel[index] = after.angvel;
+          }
         }
       } else if (y >= bottom - TOUCH_DISTANCE) {
         walls |= WALL_BOTTOM;
         if (y > bottom) {
           y = Math.max(bottom - (y - bottom) * bounce, top);
+          const before = vy;
           vy = -bounceSpeed(Math.abs(vy), bounce);
+          if (grip > 0) {
+            const after = wallFrictionBounce(vx, vy, this.angvel[index], r, 0, -1, Math.abs(vy - before), grip);
+            vx = after.vx;
+            this.angvel[index] = after.angvel;
+          }
         }
       }
 
@@ -364,7 +412,11 @@ export class OverlapParticles {
       if (started) {
         // One event per wall, as Rapier reports one per wall pair.
         for (let bit = started; bit; bit &= bit - 1) {
-          impacts.push({ kind: 'particle-wall', energy: approachSpeed });
+          impacts.push({
+            kind: 'particle-wall',
+            energy: approachSpeed,
+            pan: impactPan(x, params.width),
+          });
         }
       }
 
@@ -379,6 +431,8 @@ export class OverlapParticles {
           impacts.push({
             kind: 'ball-particle',
             energy: pushed ? this.ballHitEnergy[index] : Math.hypot(vx - ball.vx, vy - ball.vy),
+            // Midway between the two centres.
+            pan: impactPan((x + ball.x) * 0.5, params.width),
           });
         }
       }
@@ -465,13 +519,14 @@ export class OverlapParticles {
       const wx = this.vx[index] - ball.vx;
       const wy = this.vy[index] - ball.vy;
       const vn = wx * nx + wy * ny;
+      const bounceVn = vn - (this.pullX[index] * nx + this.pullY[index] * ny);
       let target: number;
       let toi = 0;
-      if (vn < -OVERLAP_RESTING_SPEED) {
-        target = -e * vn;
+      if (bounceVn < -OVERLAP_RESTING_SPEED) {
+        target = -e * bounceVn;
         // A bounce part way through the step: the particle first travels to
         // the contact point (corrected after solving).
-        toi = gap > 0 ? Math.min(gap / (-vn * dt), 1) : 0;
+        toi = gap > 0 && vn < 0 ? Math.min(gap / (-vn * dt), 1) : 0;
       } else if (gap > 0) {
         // Not bouncing: allow it to close the gap, and no more.
         target = -gap / dt;

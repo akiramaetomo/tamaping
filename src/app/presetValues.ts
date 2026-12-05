@@ -1,5 +1,7 @@
 import {
   FACTORY_PRESETS,
+  presetSnapshotsEqual,
+  presetTuningEqual,
   type PresetSettings,
   type UserPreset,
 } from '../sim/presets';
@@ -95,8 +97,22 @@ export function presetStartForValue(
   return { ...('start' in preset && preset.start ? preset.start : DEFAULT_PRESET_START) };
 }
 
+// Compared field by field, so two presets built in a different key order are
+// still equal (structure audit F2). Missing and empty My Panel rows differ:
+// missing shows the browser's own My Panel.
 export function presetSettingsEqual(a: PresetSettings, b: PresetSettings) {
-  return JSON.stringify(a) === JSON.stringify(b);
+  return presetTuningEqual(a, b)
+    && (a.pinnedGroup ?? null) === (b.pinnedGroup ?? null)
+    && Boolean(a.snapPinned) === Boolean(b.snapPinned)
+    && listsEqual(a.myPanelItems, b.myPanelItems, (x, y) => x === y)
+    && listsEqual(a.snapshots, b.snapshots, (x, y) => (x === null && y === null) || presetSnapshotsEqual(x, y));
+}
+
+function listsEqual<T>(a: readonly T[] | undefined, b: readonly T[] | undefined, same: (x: T, y: T) => boolean) {
+  if (a === undefined || b === undefined) {
+    return a === b;
+  }
+  return a.length === b.length && a.every((item, index) => same(item, b[index]));
 }
 
 // What the preset selection shows after a setting or pin change: back to the

@@ -1,3 +1,6 @@
+import { GRAVITY_CORE_RADIUS_DEFAULT } from './gravityCore';
+import { volumeFromDb } from './voiceVolume';
+
 export type CollisionMode = 'independence-overlapping' | 'collision-physical';
 export type ParticlePalette =
   | 'blue'
@@ -29,7 +32,6 @@ export type BallPalette =
 export type ControlBallMode = 'persistent' | 'touch';
 export type DotCombiMode = 'off' | 'velocity';
 export type GravityMode = 'none' | 'gravity' | 'antigravity';
-export type ColliderLayout = 'split' | 'single';
 export type OverlapEngine = 'rapier' | 'js';
 // How the TS overlap engine meets a dot the Ball reaches within a step:
 // `impact` moves the Ball from impact to impact (default since
@@ -40,11 +42,45 @@ export type OverlapBallContact = 'surface' | 'sink' | 'impact';
 // How a packed crowd enters `Physical collision`: `rest` (covered dots rest
 // and flow out, default) or `held` (the 2026-11-20 entry, `?entry=held`).
 export type PhysicalEntryMode = 'rest' | 'held';
-export type ParticleRenderer = 'sprite' | 'graphics';
+// `auto` (default): the Mode card's `Gravity core` decides between the fade
+// and the core. `full` (`?gc=full`, a trial from 2026-11-29) overrides both.
+export type GravityContact = 'auto' | 'full';
+// How Ball Gravity is given (URL only, for comparison): `auto` (default) is a
+// velocity change for every dot with the fade and the core, and a force for
+// touching dots with `?gc=full`; `force` (`?gapply=force`) gives the core
+// the force; `velocity` (`?gapply=velocity`) gives `full` the velocity
+// change. The fade always uses the velocity change.
+export type GravityApply = 'auto' | 'force' | 'velocity';
 // How dot Rays are drawn: `mesh` (default) hugs each X; `quad` paints a
 // whole square sprite per dot (0.3.0 and before, `?rays=quad`). Both look
 // the same; `mesh` paints about a third of the pixels.
 export type RayDrawing = 'mesh' | 'quad';
+export type WallPress = 'on' | 'accel' | 'off';
+// The round Ball's look: `off` is the flat palette Ball; the others are the
+// code-drawn marbles (`render/marble.ts`), the strobe disc
+// (`render/strobeDisc.ts`) and, in `Palette colors`, the dots' simple
+// designs at the Ball's size (`render/dotMarble.ts`). `glass` exists only
+// as a simple design.
+export type BallSkinChoice = 'off' | 'glass' | 'swirl' | 'catseye' | 'onionskin' | 'strobe';
+export const BALL_SKIN_CHOICES: readonly BallSkinChoice[] = ['off', 'glass', 'swirl', 'catseye', 'onionskin', 'strobe'];
+// The dots' marble prototype (`?pskin=`, spec `Proposed: marble for the
+// dots`): designs drawn for small sizes, and where their colour comes from.
+export type ParticleSkinChoice = 'off' | 'glass' | 'swirl' | 'catseye' | 'onionskin' | 'strobe';
+export const PARTICLE_SKIN_CHOICES: readonly ParticleSkinChoice[] = ['off', 'glass', 'swirl', 'catseye', 'onionskin', 'strobe'];
+// Where a skin's colours come from, on both cards: `tint` (`Palette
+// colors`) the design in greys, tinted by the card's `Color`; `own`
+// (`Marble colors`) the marble's own colours.
+export type ParticleSkinColor = 'tint' | 'own';
+export type SkinColor = ParticleSkinColor;
+export const PARTICLE_SKIN_COLORS: readonly ParticleSkinColor[] = ['tint', 'own'];
+
+// The colour way a skin is drawn in, which is the chosen one unless the
+// design has only one: `Glass` exists only in `Palette colors` (spec
+// `Proposed: one skin vocabulary for the Ball and the dots`). Null for a
+// design whose colours can be chosen.
+export function fixedSkinColor(skin: BallSkinChoice | ParticleSkinChoice): SkinColor | null {
+  return skin === 'glass' ? 'tint' : null;
+}
 // Drawn body shape. Physics stays circular. `fish` is a fish seen from
 // above with a fixed tail; `sparkle` is the Rays X as a fixed body.
 export type BodyShape = 'circle' | 'star' | 'fish' | 'sparkle';
@@ -66,7 +102,58 @@ export const FX_RANGES = {
   afterglowStrength: [0, 2],
   afterglowLength: [0.25, 2],
 } as const satisfies Record<string, readonly [number, number]>;
+
+// [min, max] of the settings whose range is used in more than one place:
+// the control, preset normalisation, and the renderer or audio engine that
+// clamps the value again. Keep them here only: a slider wider than its preset
+// range brings a saved value back clamped, with no error. A log slider may
+// start above the min (it cannot reach 0); it still takes the max from here.
+// `linearDamping` covers both Ball and Particles, and their `Spin damping`
+// (same scale); the audio ranges cover both voices.
+export const SETTING_RANGES = {
+  controlBallRadius: [2, 200],
+  controlBallMass: [0.1, 1000],
+  linearDamping: [0, 100],
+  particleCount: [0, 10000],
+  particleRadius: [2, 100],
+  particleRimWidth: [5, 100],
+  particleMass: [0.01, 100],
+  particleBrightnessResponse: [0, 100],
+  particleGlowVividness: [0, 2],
+  gravityStrength: [0.01, 100],
+  gravityCoreRadius: [10, 400],
+  audioFrequencyHz: [30, 10000],
+  audioFrequencySpread: [1, 2],
+  audioDurationMs: [1, 1000],
+  ballWeaveAgility: [0, 100],
+  ballWeaveSight: [0, 100],
+  ballSwerveStrength: [0, 100],
+  // `Spin drive`: the motor's free speed, rad/s; negative is anticlockwise.
+  // 1000 rpm each side (100 pi / 3 rad/s; 720 rpm earlier on 2026-12-05,
+  // 40 rad/s, 382 rpm, before).
+  ballSpinDrive: [-(100 * Math.PI) / 3, (100 * Math.PI) / 3],
+  // `Torque`: the motor's strength, times the motor before the control.
+  ballSpinTorque: [0.1, 10],
+  wallFriction: [0, 1],
+  // The spin sound's tone (spec `Proposed: the spin sound in the main app`):
+  // `Marks` per turn, oscillator 2's pitch / oscillator 1's, and its loudness
+  // / oscillator 1's.
+  audioSpinMarks: [1, 720],
+  audioSpinRatio: [0.25, 4],
+  audioSpinMix: [0, 1],
+  // `Volume` of each voice, as a gain factor: 0 (`Off`) or -20 dB to +12 dB
+  // (`sim/voiceVolume.ts`).
+  audioVolume: [0, 10 ** (12 / 20)],
+} as const satisfies Record<string, readonly [number, number]>;
+
+// The Particles card `Count` choices. The last one is the preset maximum.
+export const PARTICLE_COUNT_CHOICES = [0, 1, 3, 10, 30, 100, 200, 500, 1000, 2000, 5000, 10000] as const;
+
 export type AudioWaveform = 'sine' | 'triangle' | 'sawtooth' | 'square';
+
+// The Audio card's `Spin sound`: off, a named number of marks per turn, or
+// `custom` (a `Marks` value off the named ones). See `audio/spinSound.ts`.
+export type AudioSpinSound = 'off' | 'hum' | 'whirr' | 'whistle' | 'custom';
 
 export type DotpingSettings = {
   collisionMode: CollisionMode;
@@ -74,6 +161,19 @@ export type DotpingSettings = {
   dotCombiMode: DotCombiMode;
   gravityMode: GravityMode;
   gravityStrength: number;
+  // `Gravity core` (Mode card, 2026-12-02): the Ball pulls as a uniform
+  // sphere, the Gravity core: one formula inside and outside, the exact
+  // inverse square outside, no fade and no cap, given as a velocity change
+  // for every dot. Off: the fade, as before. See `gravityCore.ts`.
+  gravityCore: boolean;
+  // `Core radius`, px: the core is this or the Ball's radius, whichever is
+  // larger. Kept while `Gravity core` is off.
+  gravityCoreRadius: number;
+  // `Gravity reaction` (Mode card, 2026-12-01): each dot pulls a released
+  // Ball back as hard as the Ball's Gravity or Anti-gravity pulls the dot
+  // (Newton's third law), so a dot resting on the Ball no longer pushes it
+  // away. Off: Gravity is one-way, as before. A held Ball is not affected.
+  gravityReaction: boolean;
   particleCount: number;
   particleRadius: number;
   particleMass: number;
@@ -85,6 +185,9 @@ export type DotpingSettings = {
   contactRestitution: number;
   particleFriction: number;
   particleLinearDamping: number;
+  // Rapier angular damping: how long a dot keeps its spin. 0 keeps it until a
+  // contact changes it.
+  particleSpinDamping: number;
   controlBallPalette: BallPalette;
   controlBallRimEnabled: boolean;
   // Shapes and motion effects, stored in presets. One shape per card; the
@@ -134,11 +237,36 @@ export type DotpingSettings = {
   ballWeaveSight: number;
   // The ball also turns just before walls.
   ballWeaveWalls: boolean;
+  // Rapier angular damping of the Ball: how long it keeps its spin.
+  ballSpinDamping: number;
+  // `Spin by hand`: a second finger turns the held Ball, the spin stays, the
+  // first finger throws (`Spin & Flick` with `Grip`). The other ways live in
+  // `Spin Lab`. See `ballHand.ts`.
+  ballSpinByHand: boolean;
+  // `Motor`: the `Spin drive` motor is connected to the Ball. Off, it is no
+  // load at all, whatever the slider says. See `spinTurn.ts`.
+  ballSpinMotor: boolean;
+  // `Spin drive`: a toy motor's free speed in rad/s (clockwise positive); at
+  // 0 a connected motor is shorted and brakes. Its torque falls from the
+  // most at rest to 0 at this speed. See `spinTurn.ts`.
+  ballSpinDrive: number;
+  // `Torque`: the motor's strength (its stall torque), 1 = the motor before
+  // the control. Only the spin-up, the brake at 0 and how hard a load slows
+  // it change. See `spinTurn.ts`.
+  ballSpinTorque: number;
+  // A spinning released Ball curves to the side it spins toward. See
+  // `ballSwerve.ts`.
+  ballSwerve: boolean;
+  // 0 to 100. How hard a spinning Ball curves.
+  ballSwerveStrength: number;
   controlBallMaxSpeed: number;
   pointerVelocityScale: number;
   wallRestitution: number;
+  // How much the walls grip a body (0 to 1), times the body's own Friction.
+  // 0: walls do not grip, as before 2026-11-29. See `wallFriction.ts`.
+  wallFriction: number;
+  // Rapier `World.lengthUnit` (`?lu=`); see DEFAULT_RAPIER_LENGTH_UNIT.
   rapierLengthUnit: number;
-  colliderLayout: ColliderLayout;
   // Which engine moves `Independent overlap` particles: `js` (the TS
   // engine, default) or `rapier` (`?ov=rapier`, kept for comparison until
   // the Rapier overlap path is removed). Not part of presets. See
@@ -151,14 +279,69 @@ export type DotpingSettings = {
   // Entry into `Physical collision` (`?entry=held` brings back the first
   // version for comparison). Not part of presets. See `physicalEntry.ts`.
   physicalEntryMode: PhysicalEntryMode;
+  // Ball Gravity's shape near the Ball. `auto` (default): the fade (to 0 over
+  // the last 4 dot radii, as since 2026-06-13), or the Gravity core when the
+  // Mode card's `Gravity core` is on. `full` (`?gc=full`, a trial from
+  // 2026-11-29) acts in full down to contact, so a touching dot presses on
+  // the Ball and friction can turn it. Not part of presets. See
+  // `gravityShape` in `gravityCore.ts`.
+  gravityContact: GravityContact;
+  // How the pull is given (`?gapply=`, for comparison only). A velocity
+  // change on a touching dot meets the solver as a small collision each
+  // step, so a packed crowd jitters and sounds; a force lets it rest
+  // silently. Not part of presets. Spec: `Proposed Gravity Core`,
+  // `Measured: shape, application and cap swapped one at a time`.
+  gravityApply: GravityApply;
   // Target frame rate in `Physical collision` (`?physfps=`, a goal): sets
   // the physics time limit above which covered dots rest. Not part of
   // presets. See `physicalEntry.ts`.
   physicalTargetFps: number;
-  particleRenderer: ParticleRenderer;
+  // `on` (default): a held Ball pressed on a wall is gripped by `Wall
+  // friction` as hard as the finger presses (`wallPressSpin` in
+  // `wallFriction.ts`); the finger presses with the same force whatever the
+  // Weight (2026-12-05). `accel` (`?wallpress=accel`) brings back the press
+  // of 2026-12-04, the same acceleration for every Weight; `off`
+  // (`?wallpress=off`) the behaviour before 2026-12-04: no grip without a
+  // bounce. Both for comparison. Not part of presets.
+  wallPress: WallPress;
+  // A factor on how hard the finger presses (`PRESS_FULL_ACCEL`), 1 = the
+  // constant. Set only by `Spin Lab`'s `Press strength`, to find the value
+  // the constant should have; the main app keeps 1. Not part of presets.
+  wallPressStrength: number;
   // `?rays=quad` brings back the square ray sprites for comparison. Not
   // part of presets.
   rayDrawing: RayDrawing;
+  // The Ball card's `Skin` (`off` reads `Plain`), also `?skin=`: the round
+  // Ball drawn as a glass marble or a strobe disc whose pattern turns with
+  // the Ball (spec `Proposed: the look of the Ball and dots: marble`). In
+  // presets since 2026-12-05 (spec `Proposed: tidy the Ball card, and a Skin
+  // choice`); `?skin=` wins at startup.
+  ballSkin: BallSkinChoice;
+  // Its colours (also `?skincolor=`): `own` (`Marble colors`, default:
+  // today's detailed marble) or `tint` (`Palette colors`: the dots' simple
+  // design at the Ball's size, tinted by the Ball's `Color`). In presets
+  // since 2026-12-06; older presets load `own`.
+  ballSkinColor: SkinColor;
+  // `Gloss` (also `?gloss=`): `off` leaves out the white highlights. In
+  // presets since 2026-12-06.
+  ballSkinGloss: 'on' | 'off';
+  // `on`: a marble's pattern is blurred along its turn as it spins, so its
+  // colours blend into rings; `off` (`?spinblur=off`) keeps it sharp. The
+  // strobe disc is always sharp. Not part of presets.
+  ballSkinSpinBlur: 'on' | 'off';
+  // The Particles card's `Skin` (`off` reads `Plain`), also `?pskin=`:
+  // round dots drawn as small marbles whose pattern turns with each dot,
+  // under a light that does not turn. In presets since 2026-12-06 (spec
+  // `Proposed: the dots' skin on the Particles card`); the URL wins at
+  // startup.
+  particleSkin: ParticleSkinChoice;
+  // `Skin color` (also `?pskincolor=`): `tint` (`Palette`, way A) draws the
+  // marble in greys, coloured by the dot's palette colour; `own` (`Marble`,
+  // way B) uses the marble's own colours. In presets.
+  particleSkinColor: ParticleSkinColor;
+  // `Gloss` (also `?pgloss=`): `off` draws the marble dots without their
+  // white highlight and rim arc (the rim shade stays). In presets.
+  particleSkinGloss: 'on' | 'off';
   // Canvas multisampling (4x MSAA). Off by default since 2026-11-27: on an
   // iPad it cost more than any effect, and sprites have their own soft
   // edges; only vector shapes (the Ball, its trail, the table frame) lose
@@ -174,8 +357,31 @@ export type DotpingSettings = {
   audioParticleFrequencyHz: number;
   audioParticleFrequencySpread: number;
   audioParticleDurationMs: number;
+  // The Ball's spin sound (Audio card, `Spin` tab): a continuous voice whose
+  // pitch is `audioSpinMarks` x turns per second. Stored in presets; on
+  // (`Hum`) by default since 2026-12-05.
+  audioSpinSound: AudioSpinSound;
+  audioSpinMarks: number;
+  audioSpinWave1: AudioWaveform;
+  audioSpinWave2: AudioWaveform;
+  audioSpinRatio: number;
+  audioSpinMix: number;
+  // `Volume` of each voice (the last row of each Audio tab): a gain factor on
+  // that voice alone, 1 = 0 dB = the loudness before the control, 0 = `Off`.
+  // Stored in presets; old presets load 1.
+  audioBallVolume: number;
+  audioParticleVolume: number;
+  audioSpinVolume: number;
   debug: boolean;
 };
+
+// Rapier scales its length tolerances by `lengthUnit`, including the cap on
+// the speed at which it pushes overlapping bodies apart (about 10 units per
+// second per unit). At 1 in this 1 unit = 1 px world, dots pressed together
+// by Gravity sank into each other; 10 keeps them apart (2026-11-28, user's
+// check; `?lu=1` shows the old behaviour). See
+// docs/tech/rapier-length-unit-in-a-pixel-world.md.
+export const DEFAULT_RAPIER_LENGTH_UNIT = 10;
 
 export const DEFAULT_SETTINGS: DotpingSettings = {
   collisionMode: 'collision-physical',
@@ -183,6 +389,9 @@ export const DEFAULT_SETTINGS: DotpingSettings = {
   dotCombiMode: 'off',
   gravityMode: 'none',
   gravityStrength: 1,
+  gravityCore: false,
+  gravityCoreRadius: GRAVITY_CORE_RADIUS_DEFAULT,
+  gravityReaction: false,
   particleCount: 500,
   particleRadius: 8,
   particleMass: 0.15,
@@ -194,6 +403,7 @@ export const DEFAULT_SETTINGS: DotpingSettings = {
   contactRestitution: 0.3,
   particleFriction: 0.02,
   particleLinearDamping: 0.01,
+  particleSpinDamping: 0,
   controlBallPalette: 'blue',
   controlBallRimEnabled: true,
   particleShape: 'circle',
@@ -231,17 +441,34 @@ export const DEFAULT_SETTINGS: DotpingSettings = {
   ballWeaveAgility: 50,
   ballWeaveSight: 50,
   ballWeaveWalls: true,
+  ballSpinDamping: 0,
+  ballSpinByHand: false,
+  ballSpinMotor: false,
+  ballSpinDrive: 0,
+  ballSpinTorque: 1,
+  ballSwerve: false,
+  ballSwerveStrength: 50,
   controlBallMaxSpeed: 5200,
   pointerVelocityScale: 1,
   wallRestitution: 0.3,
-  rapierLengthUnit: 1,
-  colliderLayout: 'single',
+  wallFriction: 0,
+  rapierLengthUnit: DEFAULT_RAPIER_LENGTH_UNIT,
   overlapEngine: 'js',
   overlapBallContact: 'impact',
   physicalEntryMode: 'rest',
+  gravityContact: 'auto',
+  gravityApply: 'auto',
   physicalTargetFps: 60,
-  particleRenderer: 'sprite',
+  wallPress: 'on',
+  wallPressStrength: 1,
   rayDrawing: 'mesh',
+  ballSkin: 'off',
+  ballSkinColor: 'own',
+  ballSkinGloss: 'on',
+  ballSkinSpinBlur: 'on',
+  particleSkin: 'off',
+  particleSkinColor: 'tint',
+  particleSkinGloss: 'on',
   canvasAntialias: false,
   soundEnabled: true,
   audioBallWaveform: 'triangle',
@@ -252,5 +479,21 @@ export const DEFAULT_SETTINGS: DotpingSettings = {
   audioParticleFrequencyHz: 4000,
   audioParticleFrequencySpread: 1,
   audioParticleDurationMs: 150,
+  // On, as a soft hum: `Hum` (60 marks per turn), Sine + Sine (specs
+  // `Proposed: new defaults for the spin sound` and `Proposed: the spin
+  // sound on by default, and tidier motor rows`; before 2026-12-05, off
+  // with Whirr, Sawtooth + Square, which `Spin Lab` keeps). A Ball at rest
+  // is silent.
+  audioSpinSound: 'hum',
+  audioSpinMarks: 60,
+  audioSpinWave1: 'sine',
+  audioSpinWave2: 'sine',
+  audioSpinRatio: 1.25,
+  audioSpinMix: 0.5,
+  audioBallVolume: 1,
+  audioParticleVolume: 1,
+  // +6 dB (user, 2026-12-05): the spin sound's base level is kept, so its
+  // default sits above 0 dB.
+  audioSpinVolume: volumeFromDb(6),
   debug: false,
 };

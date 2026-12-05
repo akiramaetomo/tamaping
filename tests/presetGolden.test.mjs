@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+
+import { DEFAULT_SETTINGS } from '../.test-build/sim/settings.js';
+import {
+  FACTORY_PRESETS,
+  STARTER_USER_PRESETS,
+  normalizePresetSettings,
+  presetFromSettings,
+} from '../.test-build/sim/presets.js';
+
+// Golden test (structure audit F2, 2026-11-28). Every factory and starter
+// preset, as normalised and as rebuilt from settings, must give exactly the
+// same JSON (values and key order) as on `main` at `eda6139`, before the
+// preset key table. A change here is a change to what presets store or how
+// they are exported, not a refactor: if it is meant, update the hash in the
+// same commit and say why.
+// 2026-11-29 (`feat/spin-swerve`): presets now also store `particleSpinDamping`,
+// `ballSpinDamping`, `ballSpinGrip`, `ballSwerve` and `ballSwerveStrength`; every
+// factory and starter preset gets the defaults (0, 0, off, off, 50), which are
+// today's behaviour. No other value changed. Then `wallFriction` (default 0,
+// walls do not grip, as before); with it removed the hash is the previous
+// `7c6edda8...f536` again. Then `gravityReaction` (2026-12-01, default false,
+// Gravity one-way as before); with it removed the hash is `15cd6536...acd6cc`.
+// Then `gravityCore` and `gravityCoreRadius` (2026-12-02, defaults off and
+// 94: the fade, as before); with both removed the hash is `193f8f6f...65ab`.
+// Then (2026-12-03, `feat/spin-input`, schema 17) `ballSpinGrip: false` became
+// `ballSpinByHand: false`, followed by `ballSpinDrive: 0` (no motor): today's
+// behaviour. With those two written back as `"ballSpinGrip":false` the hash is
+// the previous `557a5b8a...54e4b7`. Then (2026-12-04, `feat/spin-drive`)
+// `ballSpinMotor: false` before `ballSpinDrive` (no preset drives the Ball, so
+// the motor loads as off: today's behaviour); with it removed the hash is the
+// previous `6972bc9f...0ce8ef`. Then (2026-12-05, `feat/spin-tab`) the Ball
+// card's `Skin`: `ballSkin: "off"` (`Plain`) before `ballShape` (no preset has
+// a marble, so every preset keeps today's look); with it removed the hash is
+// the previous `1ca55aa9...981340`. Then (2026-12-05, `feat/motor-torque`)
+// the motor's `Torque`: `ballSpinTorque: 1` after `ballSpinDrive` (every
+// preset keeps the motor as it was); with it removed the hash is the
+// previous `0c9a1ad3...644554`. Then (2026-12-05, `feat/spin-sound-app`) the
+// spin sound: `audioSpinSound: "off"`, `audioSpinMarks: 120`,
+// `audioSpinWave1: "sawtooth"`, `audioSpinWave2: "square"`, `audioSpinRatio:
+// 1.25`, `audioSpinMix: 0.5` after `audioParticleDurationMs` (every preset is
+// silent while spinning, as before); with them removed the hash is the
+// previous `02508b95...25afdb2`. Then (2026-12-05, `feat/spin-stereo-volume`)
+// the spin sound's new default tone (`audioSpinMarks: 60`, `audioSpinWave1:
+// "sine"`, `audioSpinWave2: "sine"`; no preset stored a spin sound, so all
+// take it, still `off`) and `Volume` per voice: `audioBallVolume: 1`,
+// `audioParticleVolume: 1`, `audioSpinVolume: 1` after `audioSpinMix` (0 dB,
+// every preset as loud as before). With the three keys removed and the old
+// tone (120, "sawtooth", "square") written back the hash is the previous
+// `fd145c5e...488122`. Then (same branch, user 2026-12-05) the spin sound on
+// by default: `audioSpinSound: "hum"` and `audioSpinVolume` +6 dB
+// (1.9952623149688795); old presets follow the default (user's choice). With
+// those written back as `"off"` and `1` the hash is the previous
+// `ef0c6213...cf78e3`. Then (2026-12-06, `feat/particle-skin-menu`) the
+// Particles card's `Skin`, `Skin color`, `Gloss`: `particleSkin: "off"`,
+// `particleSkinColor: "tint"`, `particleSkinGloss: "on"` before `ballSkin`
+// (no preset has a marble dot, so every preset keeps today's look); with
+// them removed the hash is the previous `51b31187...ca548d`. Then (same
+// branch) the Ball card's skin colours and `Gloss`: `ballSkinColor: "own"`,
+// `ballSkinGloss: "on"` after `ballSkin` (`Marble colors`, gloss on: every
+// preset keeps today's look); with them removed the hash is the previous
+// `05ad664c...f026da`.
+const GOLDEN_SHA256 = '1c3a9c69b43833df07700f30bc2249a3a50fd1fcc96c0f586ca1d61d24670f9c';
+
+export function presetGoldenText() {
+  const lines = [JSON.stringify(presetFromSettings(DEFAULT_SETTINGS))];
+  for (const preset of [...FACTORY_PRESETS, ...STARTER_USER_PRESETS]) {
+    lines.push(JSON.stringify(preset));
+    lines.push(JSON.stringify(normalizePresetSettings(preset.settings)));
+    lines.push(JSON.stringify(presetFromSettings({ ...DEFAULT_SETTINGS, ...preset.settings })));
+  }
+  return lines.join('\n');
+}
+
+test('factory and starter presets store exactly what they stored before the key table', () => {
+  const hash = createHash('sha256').update(presetGoldenText()).digest('hex');
+  assert.equal(hash, GOLDEN_SHA256);
+});

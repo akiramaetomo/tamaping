@@ -1,4 +1,4 @@
-// The `Fish` shape (PoC): a fish seen from above, and how its body bends.
+// The `Fish` shape: a fish seen from above, and how its body bends.
 // Pure geometry, no drawing, so it can be tested and reused by both the
 // particle mesh and the ball's vector path.
 //

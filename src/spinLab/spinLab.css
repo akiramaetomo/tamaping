@@ -1,0 +1,169 @@
+/* Spin Lab: the overlay at the top, one bar of choices at the bottom. The
+   page base and the canvas (`.stage`) come from style.css. */
+
+.lab-overlay {
+  position: fixed;
+  left: max(10px, env(safe-area-inset-left));
+  top: max(10px, env(safe-area-inset-top));
+  max-width: calc(100vw - max(10px, env(safe-area-inset-left)) - max(10px, env(safe-area-inset-right)));
+  z-index: 2;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgb(5 7 11 / 70%);
+  color: #b9d7ff;
+  font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+/* The bar: only what is used while playing, with targets of at least 44
+   px. Everything else is in the `Settings` panel. */
+.lab-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px 12px;
+  padding: 10px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: rgb(10 14 22 / 92%);
+  border-top: 1px solid rgb(206 229 255 / 18%);
+  font-size: 14px;
+}
+
+.lab-field {
+  display: grid;
+  gap: 4px;
+  color: #cdd9e8;
+}
+
+.lab-field--wide {
+  grid-template-columns: auto minmax(120px, 1fr) 80px;
+  align-items: center;
+  column-gap: 10px;
+  flex: 1 1 260px;
+}
+
+.lab-field--wide output {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.lab-field input[type='range'] {
+  min-height: 44px;
+}
+
+/* On the bar, `Motor speed` takes the room left; on a phone it gets its
+   own line under the buttons. */
+.lab-bar .lab-drive {
+  flex: 1 1 320px;
+}
+
+@media (max-width: 699px) {
+  .lab-bar .lab-drive {
+    order: 2;
+    flex-basis: 100%;
+  }
+}
+
+.lab-field.is-disabled {
+  opacity: 0.45;
+}
+
+.lab-field select,
+.lab-button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border: 1px solid rgb(206 229 255 / 30%);
+  border-radius: 8px;
+  background: rgb(14 20 32 / 92%);
+  color: #edf4ff;
+  font: inherit;
+}
+
+.lab-toggle[aria-pressed='true'] {
+  border-color: rgb(198 183 255 / 80%);
+  background: rgb(84 70 150 / 70%);
+}
+
+.lab-button:focus-visible,
+.lab-field select:focus-visible {
+  outline: 2px solid rgb(142 232 208 / 82%);
+  outline-offset: 2px;
+}
+
+/* `Settings`: a side panel on PC and iPad, a sheet over the field on a
+   phone. It stands on the bar and scrolls inside. */
+.lab-panel {
+  position: fixed;
+  z-index: 4;
+  right: 0;
+  bottom: var(--lab-bar-height, 120px);
+  top: 0;
+  width: min(360px, 100vw);
+  overflow-y: auto;
+  padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 16px 14px;
+  background: rgb(10 14 22 / 94%);
+  border-left: 1px solid rgb(206 229 255 / 18%);
+  color: #cdd9e8;
+  font-size: 14px;
+}
+
+@media (max-width: 699px) {
+  .lab-panel {
+    left: 0;
+    top: auto;
+    width: auto;
+    max-height: 60vh;
+    border-left: none;
+    border-top: 1px solid rgb(206 229 255 / 18%);
+    padding-left: max(14px, env(safe-area-inset-left));
+  }
+}
+
+.lab-panel[hidden] {
+  display: none;
+}
+
+.lab-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  font-size: 16px;
+  color: #edf4ff;
+}
+
+.lab-group h2 {
+  margin: 14px 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8fa6c4;
+}
+
+.lab-group__items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px 12px;
+}
+
+.lab-group .lab-field--wide {
+  flex-basis: 100%;
+}
+
+/* Value texts stay on one line (`1.25 · major 3rd`). */
+.lab-group .lab-field--wide {
+  grid-template-columns: auto minmax(80px, 1fr) max-content;
+}
+
+.lab-field--wide output {
+  white-space: nowrap;
+}

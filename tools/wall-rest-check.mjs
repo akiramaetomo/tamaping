@@ -1,13 +1,16 @@
-// Compares how calmly dots rest against the walls in each collider layout
-// (see docs/testing-guide.md, `Wall Rest Check`). Runs headless in Node on
-// the real Rapier build, with a seeded `Math.random`, so both layouts start
-// from the same scene.
+// Compares how calmly dots rest against the walls with each engine (see
+// docs/testing-guide.md, `Wall Rest Check`). Runs headless in Node on the
+// real Rapier build, with a seeded `Math.random`, so every engine starts
+// from the same scene. `rapier` pins Rapier for every scene (`?ov=rapier`);
+// `js` lets the TS engine move `Independent overlap` dots (the default).
+// The two-collider `split` layout was removed on 2026-11-28; its results
+// stay in docs/perf-results/2026-10-31-single-collider.md.
 //
 //   npm test                      # builds .test-build
-//   node tools/wall-rest-check.mjs [--layouts split,single,js] [--seeds 5]
+//   node tools/wall-rest-check.mjs [--engines rapier,js] [--seeds 5]
 //                                  [--settle 10] [--measure 3]
 //
-// Each seed is a different starting scatter. Per scene and layout it prints
+// Each seed is a different starting scatter. Per scene and engine it prints
 // the mean and standard deviation over seeds of, in the measure window:
 //   wall_rms_speed   RMS speed of dots within 2 radii of a wall (jitter)
 //   wall_dots        average number of those dots
@@ -54,15 +57,15 @@ await RAPIER.init();
 
 for (const scene of SCENES) {
   console.log(`----- ${scene.name}`);
-  for (const layout of options.layouts) {
+  for (const engine of options.engines) {
     const results = [];
     for (let seed = 1; seed <= options.seeds; seed += 1) {
-      results.push(runScene(scene, layout, seed));
+      results.push(runScene(scene, engine, seed));
     }
     const field = (key, digits) => meanAndSd(results.map((result) => result[key]), digits);
     console.log(
       [
-        `layout=${layout.padEnd(6)}`,
+        `engine=${engine.padEnd(6)}`,
         `wall_rms_speed=${field('wallRmsSpeed', 3)}`,
         `wall_dots=${field('wallDots', 1)}`,
         `max_wall_pen=${field('maxWallPenetration', 3)}`,
@@ -73,13 +76,9 @@ for (const scene of SCENES) {
   }
 }
 
-function runScene(scene, layout, seed) {
+function runScene(scene, engine, seed) {
   const restoreRandom = seedRandom(seed);
-  // `js` is the single layout with the TS engine (the default for
-  // `Independent overlap`); the other layouts pin Rapier (`?ov=rapier`).
-  const settings = layout === 'js'
-    ? { ...DEFAULT_SETTINGS, ...scene.settings, colliderLayout: 'single', overlapEngine: 'js' }
-    : { ...DEFAULT_SETTINGS, ...scene.settings, colliderLayout: layout, overlapEngine: 'rapier' };
+  const settings = { ...DEFAULT_SETTINGS, ...scene.settings, overlapEngine: engine };
   const world = new DotpingPhysicsWorld(RAPIER, WIDTH, HEIGHT, settings);
   restoreRandom();
 
@@ -167,12 +166,12 @@ function seedRandom(seed) {
 }
 
 function parseArgs(args) {
-  const parsed = { layouts: ['split', 'single'], seeds: 5, settle: 10, measure: 3 };
+  const parsed = { engines: ['rapier', 'js'], seeds: 5, settle: 10, measure: 3 };
   for (let index = 0; index < args.length; index += 1) {
     const value = args[index + 1];
     switch (args[index]) {
-      case '--layouts':
-        parsed.layouts = value.split(',').map((layout) => layout.trim());
+      case '--engines':
+        parsed.engines = value.split(',').map((engine) => engine.trim());
         index += 1;
         break;
       case '--seeds':

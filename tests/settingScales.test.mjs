@@ -129,3 +129,28 @@ test('audio scales preserve pitch spread duration mapping and labels', () => {
   assert.equal(sliderFromAudioDuration(1000), 1000);
   assert.equal(formatAudioDuration(12.3), '12ms');
 });
+
+// Structure audit F3 (2026-11-28): each slider reaches exactly the range that
+// preset normalisation keeps, so a saved value never comes back clamped.
+test('slider ends match the shared setting ranges', async () => {
+  const { SETTING_RANGES, PARTICLE_COUNT_CHOICES } = await import('../.test-build/sim/settings.js');
+  const ends = [
+    [weightFromSlider, WEIGHT_UI_MAX, SETTING_RANGES.controlBallMass],
+    [particleWeightFromSlider, LOG_UI_MAX, SETTING_RANGES.particleMass],
+    [gravityStrengthFromSlider, LOG_UI_MAX, SETTING_RANGES.gravityStrength],
+    [controlBallSizeFromSlider, LOG_UI_MAX, SETTING_RANGES.controlBallRadius],
+    [audioFrequencyFromSlider, AUDIO_UI_MAX, SETTING_RANGES.audioFrequencyHz],
+    [audioSpreadFromSlider, AUDIO_UI_MAX, SETTING_RANGES.audioFrequencySpread],
+    [audioDurationFromSlider, AUDIO_UI_MAX, SETTING_RANGES.audioDurationMs],
+  ];
+  for (const [fromSlider, uiMax, [min, max]] of ends) {
+    assert.ok(Math.abs(fromSlider(0) - min) < EPSILON, `${fromSlider.name}(0)`);
+    assert.ok(Math.abs(fromSlider(uiMax) - max) < EPSILON, `${fromSlider.name}(max)`);
+  }
+  // Log scales that cannot reach 0 share only the max.
+  assert.equal(dampingFromSlider(0), SETTING_RANGES.linearDamping[0]);
+  assert.ok(Math.abs(dampingFromSlider(LOG_UI_MAX) - SETTING_RANGES.linearDamping[1]) < EPSILON);
+  assert.ok(Math.abs(brightnessResponseFromSlider(LOG_UI_MAX) - SETTING_RANGES.particleBrightnessResponse[1]) < EPSILON);
+  assert.equal(PARTICLE_COUNT_CHOICES.at(-1), SETTING_RANGES.particleCount[1]);
+  assert.equal(PARTICLE_COUNT_CHOICES[0], SETTING_RANGES.particleCount[0]);
+});

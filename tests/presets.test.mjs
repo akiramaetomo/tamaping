@@ -121,7 +121,7 @@ test('current preset export preserves tunable settings and excludes runtime togg
       ...DEFAULT_SETTINGS,
       soundEnabled: false,
       debug: true,
-      colliderLayout: 'split',
+      rayDrawing: 'quad',
       particleCount: 321,
       particleRadius: 64,
       particleRimWidth: 75,
@@ -168,7 +168,7 @@ test('current preset export preserves tunable settings and excludes runtime togg
   assert.equal(stored.ballFxTrailLength, 2);
   assert.equal(stored.particleFxAfterglowStrength, 1.5);
   assert.equal(stored.ballShapeCurve, -0.75);
-  assert.equal('colliderLayout' in exportFile.presets[0].settings, false);
+  assert.equal('rayDrawing' in exportFile.presets[0].settings, false);
 });
 
 test('preset import normalizes legacy audio fields, invalid choices, and numeric ranges', () => {
@@ -280,6 +280,14 @@ test('preset import accepts My Panel as a pinned group', () => {
   ]));
 
   assert.equal(preset.settings.pinnedGroup, 'my');
+});
+
+test('preset import accepts the Spin card as a pinned group', () => {
+  const [preset] = parsePresetExport(JSON.stringify([
+    { name: 'Pins Spin', settings: { pinnedGroup: 'spin' } },
+  ]));
+
+  assert.equal(preset.settings.pinnedGroup, 'spin');
 });
 
 test('a preset without My Panel rows stays without them', () => {

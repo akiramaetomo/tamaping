@@ -1,4 +1,4 @@
-// Experimental shapes and motion effects (PoC): one body shape, with light
+// Body shapes and motion effects (stored in presets): one body shape, with light
 // rays and a comet trail drawn over it. Physics stays circular; these only
 // change how a dot is drawn.
 //

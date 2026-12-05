@@ -1,6 +1,6 @@
 import type { AudioDiagnostics } from '../audio/audioEngine';
 import type { ParticleDiagnostics, StepMetrics } from '../sim/physicsWorld';
-import type { CollisionMode, GravityMode } from '../sim/settings';
+import { DEFAULT_RAPIER_LENGTH_UNIT, type CollisionMode, type GravityMode } from '../sim/settings';
 import type { ViewScale } from '../sim/viewScale';
 import { physicalTimeLimitMs } from '../sim/physicalEntry';
 import { PERF_PHASES, type PerfPhase, type PerfSummary } from './frameProfiler';
@@ -18,12 +18,23 @@ export type PerfDebugSnapshot = {
   bench?: PerfBenchState | null;
   collisionMode: CollisionMode;
   gravityMode: GravityMode;
+  // The Gravity shape in use (`gravityShape`): `full` with `?gc=full`,
+  // `core` with the Mode card's `Gravity core` (with the radius in use);
+  // `fade` is not shown.
+  gravityContact?: string;
+  gravityCore?: number;
+  gravityApply?: string;
+  // `Gravity reaction` on the Mode card; shown only when on.
+  gravityReaction?: boolean;
+  // How the Ball is spun (Ball card); see `spinInputLines`.
+  spin?: SpinDebug;
   particleCount: number;
   particleRadius: number;
   particleRimWidth: number;
   particleBrightnessResponse: number;
-  colliderLayout: string;
   colliderCount: number;
+  // Rapier `lengthUnit` (`?lu=`); shown only when it is not the default.
+  rapierLengthUnit?: number;
   // Engine for `Independent overlap` particles (`?ov=`).
   overlapEngine?: string;
   // How the TS overlap engine meets a dot (`?bc=`).
@@ -45,17 +56,18 @@ export type PerfDebugSnapshot = {
   simSpeed?: number;
   stepCostMs?: number;
   rendererName: string;
-  // Canvas multisampling (`?aa=off` turns it off).
+  // Canvas multisampling (off by default; `?aa=on` turns it on).
   antialias?: boolean;
-  particleRenderer: string;
   // Dot Rays while on: how they are drawn (`?rays=`) and the device pixels
   // they paint this frame, against square sprites.
   rayFill?: { drawing: string; drawn: number; square: number } | null;
-  // PoC afterglow buffer: `off`, or its texture format while on.
+  // Afterglow buffer: `off`, or its texture format while on.
   afterglow?: string;
   devicePixelRatio: number;
   resolution: number;
   viewport: { width: number; height: number };
+  // Audio panel `Output`; stereo adds a panner per voice.
+  audioOutput?: string;
   view?: ViewScale;
 };
 
@@ -64,6 +76,12 @@ export type PhysicsDebugSnapshot = {
   deltaSeconds: number;
   collisionMode: CollisionMode;
   gravityMode: GravityMode;
+  gravityContact?: string;
+  gravityCore?: number;
+  gravityApply?: string;
+  gravityReaction?: boolean;
+  // How the Ball is spun (Ball card); see `spinInputLines`.
+  spin?: SpinDebug;
   particleCount: number;
   particleDiagnostics: ParticleDiagnostics;
   fixedStepsLastFrame: number;
@@ -71,6 +89,8 @@ export type PhysicsDebugSnapshot = {
   lastStepMetrics: StepMetrics;
   impactCount: number;
   activeVoiceCount: number;
+  // Audio panel `Output` (`mono` / `stereo`).
+  audioOutput?: string;
   view?: ViewScale;
 };
 
@@ -107,6 +127,157 @@ export function debugProfileFromLocation(search: string): DebugProfile {
   return debugProfileFromParams(new URLSearchParams(search));
 }
 
+// `gravity_contact=full`, or `gravity_contact=core gravity_core=94`; nothing
+// for the default fade. `?gapply=` is shown only where it changes something:
+// `velocity` with `full`, `force` with the core.
+function gravityContactLines(contact?: string, core?: number, apply?: string) {
+  if (contact === 'full') {
+    return ['gravity_contact=full', ...(apply === 'velocity' ? ['gravity_apply=velocity'] : [])];
+  }
+  if (contact === 'core') {
+    return [
+      'gravity_contact=core',
+      `gravity_core=${Math.round(core ?? 0)}`,
+      ...(apply === 'force' ? ['gravity_apply=force'] : []),
+    ];
+  }
+  return [];
+}
+
+export type SpinDebug = {
+  input: string;
+  turnBy: string;
+  // `Motor`: the `Spin drive` motor is connected (at 0 it brakes).
+  motor: boolean;
+  drive: number;
+  // `Torque`: the motor's strength (shown while it is connected).
+  torque: number;
+  ballSpin: number;
+  // A held Ball pressed on a wall: the switch (`?wallpress=`), how hard the
+  // finger presses now (0 to 1) and the wall's grip (`Wall friction` x the
+  // Ball's `Friction`). Shown even when nothing else spins the Ball.
+  wallPress?: { setting: string; press: number; grip: number };
+};
+
+// `spin_input=twist turn_by=rub motor=on spin_drive=1.20 torque=1.00x
+// ball_spin=3.4`;
+// nothing while the Ball is spun by nothing but contacts. `turn_by` only
+// where it acts (`spinFlick`, `twist`); `spin_drive` whenever the motor is
+// connected, 0 included (it brakes).
+export function spinInputLines(spin?: SpinDebug) {
+  const wall = spin?.wallPress
+    ? [wallPressDebugLine(spin.wallPress.setting, spin.wallPress.press, { grip: spin.wallPress.grip })]
+    : [];
+  if (!spin || (spin.input === 'off' && !spin.motor)) {
+    return wall;
+  }
+  const twoFinger = spin.input === 'spinFlick' || spin.input === 'twist';
+  return [
+    ...(spin.input !== 'off' ? [`spin_input=${spin.input}`] : []),
+    ...(twoFinger ? [`turn_by=${spin.turnBy}`] : []),
+    ...(spin.motor ? ['motor=on', `spin_drive=${spin.drive.toFixed(2)}`, `torque=${spin.torque.toFixed(2)}x`] : []),
+    `ball_spin=${spin.ballSpin.toFixed(1)}`,
+    ...wall,
+  ];
+}
+
+// A held Ball pressed on a wall, in the main app and `Spin Lab`:
+// `wall_press=0.42 grip=0.250` (how hard the finger presses now, 0 to 1,
+// and `Wall friction` x the Ball's `Friction`; the spin falls as fast as
+// their product). `Spin Lab` adds its `Press strength` (`x3`); ` accel`
+// with `?wallpress=accel`; `wall_press=off` with `?wallpress=off`.
+export function wallPressDebugLine(
+  setting: string,
+  press: number,
+  extra: { grip?: number; strength?: string } = {},
+): string {
+  if (setting === 'off') {
+    return 'wall_press=off';
+  }
+  return [
+    `wall_press=${press.toFixed(2)}`,
+    ...(extra.strength !== undefined ? [extra.strength] : []),
+    ...(setting === 'accel' ? ['accel'] : []),
+    ...(extra.grip !== undefined ? [`grip=${extra.grip.toFixed(3)}`] : []),
+  ].join(' ');
+}
+
+// When the frame loop stops on an error, the overlay and Copy Debug say what
+// went wrong and where, since a phone's or tablet's console is hard to reach
+// (`docs/troubleshooting.md`, `iPad Safari: the Debug Overlay Stops the
+// App`). Three lines:
+//   frame_loop=paused t=12.3s (press Reset)
+//   error=RuntimeError: Unreachable code should not be executed
+//   at=wasm x3 < spinDebug DotpingApp.ts:1542:26 < updateDebug DotpingApp.ts:1900:5
+export const FRAME_ERROR_MESSAGE_MAX = 200;
+export const FRAME_ERROR_FRAMES_MAX = 5;
+
+export function frameLoopErrorLines(error: unknown, secondsSinceOpen: number) {
+  const name = error instanceof Error ? error.name : typeof error;
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const message = rawMessage.length > FRAME_ERROR_MESSAGE_MAX
+    ? `${rawMessage.slice(0, FRAME_ERROR_MESSAGE_MAX)}...`
+    : rawMessage;
+  const frames = stackFrames(error instanceof Error ? error.stack : undefined);
+  return [
+    `frame_loop=paused t=${secondsSinceOpen.toFixed(1)}s (press Reset)`,
+    `error=${name}: ${message}`,
+    ...(frames.length > 0 ? [`at=${frames.join(' < ')}`] : []),
+  ];
+}
+
+// The innermost frames of a stack, short: function and file:line:col, with
+// the page's address and Vite's `?t=` dropped. Safari and Firefox write
+// `fn@url:line:col`, Chromium `    at fn (url:line:col)`. A run of
+// WebAssembly frames becomes `wasm xN`.
+export function stackFrames(stack: string | undefined, max = FRAME_ERROR_FRAMES_MAX) {
+  const frames: string[] = [];
+  let wasmRun = 0;
+  const flushWasm = () => {
+    if (wasmRun > 0) {
+      frames.push(`wasm x${wasmRun}`);
+      wasmRun = 0;
+    }
+  };
+  for (const rawLine of (stack ?? '').split('\n')) {
+    const line = rawLine.trim();
+    const chromium = /^at (?:(.+?) \()?(.+?)\)?$/.exec(line);
+    const webkit = /^([^@\s]*)@(.+)$/.exec(line);
+    const match = line.startsWith('at ') ? chromium : webkit;
+    if (!match) {
+      continue;
+    }
+    const fn = match[1] ?? '';
+    const where = match[2];
+    if (/wasm-function|^wasm:|\[wasm code\]/.test(where) || /wasm-function/.test(fn)) {
+      wasmRun += 1;
+      continue;
+    }
+    flushWasm();
+    if (frames.length >= max) {
+      break;
+    }
+    const file = where
+      .replace(/^[a-z]+:\/\/[^/]+/i, '')
+      .replace(/\?[^:]*(?=:\d+:\d+$)/, '')
+      .split('/')
+      .pop() ?? where;
+    frames.push(fn ? `${fn} ${file}` : file);
+  }
+  flushWasm();
+  return frames.slice(0, max);
+}
+
+// The paused overlay: the last overlay text as it was, with the error lines
+// under the build lines (which end with `url=`), so the second line stays
+// the build line.
+export function withFrameLoopError(lastText: string, errorLines: readonly string[]) {
+  const lines = lastText ? lastText.split('\n') : [];
+  const urlLine = lines.findIndex((line) => line.startsWith('url='));
+  const at = urlLine >= 0 ? urlLine + 1 : Math.min(lines.length, 1);
+  return [...lines.slice(0, at), ...errorLines, ...lines.slice(at)].join('\n');
+}
+
 export function createPhysicsDebugLines(snapshot: PhysicsDebugSnapshot) {
   const particleDiagnostics = snapshot.particleDiagnostics;
   return [
@@ -115,6 +286,9 @@ export function createPhysicsDebugLines(snapshot: PhysicsDebugSnapshot) {
     `fps=${Math.round(1 / Math.max(snapshot.deltaSeconds, 0.001))}`,
     `particle_model=${particleModelLabel(snapshot.collisionMode)}`,
     `gravity=${gravityLabel(snapshot.gravityMode)}`,
+    ...gravityContactLines(snapshot.gravityContact, snapshot.gravityCore, snapshot.gravityApply),
+    ...(snapshot.gravityReaction ? ['gravity_reaction=on'] : []),
+    ...spinInputLines(snapshot.spin),
     `dots=${snapshot.particleCount}`,
     `visible_dots=${particleDiagnostics.visible}`,
     `out_of_bounds_dots=${particleDiagnostics.outOfBounds}`,
@@ -125,8 +299,8 @@ export function createPhysicsDebugLines(snapshot: PhysicsDebugSnapshot) {
     `fixed_steps=${snapshot.fixedStepsLastFrame}`,
     `ms_per_step=${snapshot.averageStepMs.toFixed(2)}`,
     `rapier_length_unit=${snapshot.lastStepMetrics.lengthUnit}`,
-    `collider_layout=${snapshot.lastStepMetrics.colliderLayout}`,
     `colliders=${snapshot.lastStepMetrics.colliderCount}`,
+    ...(snapshot.lastStepMetrics.pieces ? [`physics_pieces=${snapshot.lastStepMetrics.pieces}`] : []),
     ...(snapshot.lastStepMetrics.overlapEngine
       ? [`overlap_engine=${snapshot.lastStepMetrics.overlapEngine}`]
       : []),
@@ -141,6 +315,7 @@ export function createPhysicsDebugLines(snapshot: PhysicsDebugSnapshot) {
     ),
     `hits=${snapshot.impactCount}`,
     `voices=${snapshot.activeVoiceCount}`,
+    ...(snapshot.audioOutput ? [`audio_output=${snapshot.audioOutput}`] : []),
     ...(snapshot.view ? viewScaleDebugLines(snapshot.view) : []),
   ];
 }
@@ -226,12 +401,17 @@ export function createPerfDebugLines(snapshot: PerfDebugSnapshot) {
       : ['perf_status=collecting']),
     `particle_model=${particleModelLabel(snapshot.collisionMode)}`,
     `gravity=${gravityLabel(snapshot.gravityMode)}`,
+    ...gravityContactLines(snapshot.gravityContact, snapshot.gravityCore, snapshot.gravityApply),
+    ...(snapshot.gravityReaction ? ['gravity_reaction=on'] : []),
+    ...spinInputLines(snapshot.spin),
     `dots=${snapshot.particleCount}`,
     `dot_size=${snapshot.particleRadius}`,
     `rim_width=${snapshot.particleRimWidth}`,
     `bright=${snapshot.particleBrightnessResponse}`,
-    `collider_layout=${snapshot.colliderLayout}`,
     `colliders=${snapshot.colliderCount}`,
+    ...(snapshot.rapierLengthUnit !== undefined && snapshot.rapierLengthUnit !== DEFAULT_RAPIER_LENGTH_UNIT
+      ? [`rapier_length_unit=${snapshot.rapierLengthUnit}`]
+      : []),
     ...(snapshot.overlapEngine ? [`overlap_engine=${snapshot.overlapEngine}`] : []),
     ...(snapshot.overlapBallContact ? [`ball_contact=${snapshot.overlapBallContact}`] : []),
     ...physicalEntryLines(
@@ -242,13 +422,13 @@ export function createPerfDebugLines(snapshot: PerfDebugSnapshot) {
     ),
     `renderer=${snapshot.rendererName}`,
     ...(snapshot.antialias === undefined ? [] : [`antialias=${snapshot.antialias ? 'on' : 'off'}`]),
-    `particle_renderer=${snapshot.particleRenderer}`,
     ...(snapshot.rayFill
       ? [`rays=${snapshot.rayFill.drawing} fill_mpx=${(snapshot.rayFill.drawn / 1e6).toFixed(1)} square_mpx=${(snapshot.rayFill.square / 1e6).toFixed(1)}`]
       : []),
     ...(snapshot.afterglow ? [`afterglow=${snapshot.afterglow}`] : []),
     `viewport=${Math.round(snapshot.viewport.width)}x${Math.round(snapshot.viewport.height)}`,
     `dpr=${snapshot.devicePixelRatio} resolution=${snapshot.resolution}`,
+    ...(snapshot.audioOutput ? [`audio_output=${snapshot.audioOutput}`] : []),
     ...(snapshot.view ? viewScaleDebugLines(snapshot.view) : []),
   ];
 }
@@ -277,6 +457,7 @@ export function createAudioDebugLines(
     ...(overlapEngine ? [`overlap_engine=${overlapEngine}`] : []),
     ...(overlapBallContact ? [`ball_contact=${overlapBallContact}`] : []),
     `audio_enabled=${audio.enabled}`,
+    `audio_output=${audio.output}`,
     `audio_context=${audio.contextState}`,
     `audio_resume=${audio.lastResumeStatus}`,
     `audio_resume_attempts=${audio.resumeAttempts}`,

@@ -26,6 +26,10 @@ export type RangeSettingSpec = ControlSpecBase & {
   format: () => string;
   onInput: (value: number) => void;
   enabled?: () => boolean;
+  // Width of the value column (a CSS length such as `9.6em`) for values
+  // longer than a number, such as `1.25 · major 3rd`, so the text stays on
+  // one line over the whole range and the slider does not move as it changes.
+  valueWidth?: string;
   // Returns an optional cleanup for when a My Panel copy is removed.
   decorate?: (control: RangeControl) => (() => void) | void;
 };
@@ -35,6 +39,11 @@ export type SelectSettingSpec<T extends string | number> = ControlSpecBase & {
   read: () => T;
   onChange: (value: string) => void;
   title?: string;
+  // A short note after the label while the choice does not show, such as
+  // `circle only`; the select stays usable.
+  note?: () => string | null;
+  // Greys the row out while it has no effect (as a range row's `enabled`).
+  enabled?: () => boolean;
 };
 
 export type ToggleSettingSpec = ControlSpecBase & {
@@ -60,6 +69,10 @@ export function rangeSetting(spec: RangeSettingSpec): ControlDefinition {
     create: (label, changed) => {
       const control = createRange(label ?? spec.label, spec.min, spec.max, spec.step, spec.slider());
       control.value.textContent = spec.format();
+      if (spec.valueWidth) {
+        control.wrap.classList.add('hud__control--wide-value');
+        control.wrap.style.setProperty('--value-width', spec.valueWidth);
+      }
       control.input.addEventListener('input', () => {
         spec.onInput(Number(control.input.value));
         control.value.textContent = spec.format();
@@ -94,18 +107,38 @@ export function selectSetting<T extends string | number>(spec: SelectSettingSpec
     kind: 'setting',
     panelLabel: spec.panelLabel,
     create: (label, changed) => {
-      const control = createTextSelect<T>(label ?? spec.label, spec.options, spec.read());
-      syncSelectValue(control.input, spec.read());
+      const labelText = label ?? spec.label;
+      const control = createTextSelect<T>(labelText, spec.options, spec.read());
+      const labelEl = control.wrap.querySelector('span');
+      const sync = () => {
+        syncSelectValue(control.input, spec.read());
+        if (spec.enabled) {
+          const enabled = spec.enabled();
+          control.input.disabled = !enabled;
+          control.wrap.classList.toggle('is-disabled', !enabled);
+        }
+        if (spec.note && labelEl) {
+          const note = spec.note();
+          labelEl.textContent = note ? `${labelText} · ${note}` : labelText;
+          control.wrap.classList.toggle('is-noted', note !== null);
+        }
+      };
+      sync();
       if (spec.title) {
         control.input.title = spec.title;
       }
       control.input.addEventListener('change', () => {
         spec.onChange(control.input.value);
+        // `changed` syncs only the other copies; the note may depend on
+        // this choice too.
+        if (spec.note) {
+          sync();
+        }
         changed();
       });
       return {
         element: control.wrap,
-        sync: () => syncSelectValue(control.input, spec.read()),
+        sync,
       };
     },
   };
@@ -183,4 +216,22 @@ export function syncSelectValue(select: HTMLSelectElement, value: string | numbe
     select.appendChild(option);
   }
   select.value = nextValue;
+}
+
+// Marks above a slider, spread from its left end to its right end (`L`,
+// `0`, `R` over `Motor speed`, in the main app and `Spin Lab`). The slider moves into a column under them,
+// so it keeps its place in the row.
+export function addSliderScale(input: HTMLInputElement, marks: string[]) {
+  const column = document.createElement('span');
+  column.className = 'hud__scaled';
+  const scale = document.createElement('span');
+  scale.className = 'hud__scale';
+  scale.setAttribute('aria-hidden', 'true');
+  for (const mark of marks) {
+    const text = document.createElement('span');
+    text.textContent = mark;
+    scale.append(text);
+  }
+  input.replaceWith(column);
+  column.append(scale, input);
 }

@@ -311,16 +311,18 @@ const BALL_CARD_PROBE = `(() => {
     effectLabels: [...effectRow.children].map((toggle) => toggle.textContent),
     effectRowOneLine: new Set(tops).size === 1,
     headings: groups.map((group) => group.querySelector('.hud__subgroup-title').textContent),
-    shapeRows: rows(groups[2]),
-    raysRows: rows(groups[3]),
+    motionRows: rows(groups[0]),
+    colorRows: rows(groups[2]),
+    shapeRows: rows(groups[3]),
+    raysRows: rows(groups[4]),
     mainRaysChecked: effectRow.children[0].querySelector('input').checked,
-    headingRaysChecked: groups[3].querySelector('.hud__subgroup-title input').checked,
+    headingRaysChecked: groups[4].querySelector('.hud__subgroup-title input').checked,
   };
 })()`;
 
 const BALL_FX_TOGGLE = {
   main: `document.querySelector('.hud__group--ball > .hud__effect-toggles input')`,
-  heading: `document.querySelectorAll('[data-section="ball.details"] .hud__subgroup')[3].querySelector('.hud__subgroup-title input')`,
+  heading: `document.querySelectorAll('[data-section="ball.details"] .hud__subgroup')[4].querySelector('.hud__subgroup-title input')`,
 };
 
 async function runSettingsCards(page, url) {
@@ -337,55 +339,58 @@ async function runSettingsCards(page, url) {
       sideScroll: panel.scrollWidth > panel.clientWidth,
     };
   })()`);
-  check('Settings tabs: no All tab, Snap after My', !tabs.ids.includes('all') && tabs.ids.length === 9 && tabs.ids[1] === 'snap', tabs.ids.join());
+  check('Settings tabs: no All tab, Snap after My, Spin after Ball',
+    !tabs.ids.includes('all') && tabs.ids.length === 10 && tabs.ids[1] === 'snap'
+      && tabs.ids[tabs.ids.indexOf('ball') + 1] === 'spin', tabs.ids.join());
   check('Settings tabs: a new browser opens My, one card, no sideways scroll',
     tabs.selected === 'my' && tabs.visibleCards === 1 && !tabs.sideScroll, JSON.stringify(tabs));
 
   await click(page, '.hud__tab[data-tab="ball"]');
   let card = await page.evaluate(BALL_CARD_PROBE);
   check('Ball card: Details starts closed', card.open === false);
-  check('Ball card: main rows are Size, Color, Shape',
-    card.mainLabels.join() === 'Size,Color,Shape', card.mainLabels.join());
+  check('Ball card: main rows are Size, Weight, Color, Skin, Shape',
+    card.mainLabels.join() === 'Size,Weight,Color,Skin,Shape', card.mainLabels.join());
   check('Ball card: effect toggles share one row',
     card.effectLabels.join() === 'Rays,Trail,Afterglow' && card.effectRowOneLine, card.effectLabels.join());
 
   await page.evaluate(`document.querySelector('[data-section="ball.details"]').open = true`);
   await sleep(100);
   card = await page.evaluate(BALL_CARD_PROBE);
-  check('Ball card: Details headings follow the main order',
-    card.headings.join() === 'Motion,Color,Shape,Rays,Trail,Afterglow', card.headings.join());
+  check('Ball card: Details headings: Motion, Weave, Color, then the shape and effects',
+    card.headings.join() === 'Motion,Weave,Color,Shape,Rays,Trail,Afterglow', card.headings.join());
+  check('Ball card: Motion holds Ball mode and Damping; Color holds Rim and Opacity',
+    card.motionRows.join() === 'Ball mode,Damping' && card.colorRows.join() === 'Rim,Opacity',
+    JSON.stringify({ motion: card.motionRows, color: card.colorRows }));
+  // `Weave` folds like the effect groups: its toggle heads the group and
+  // its rows show only while it is on.
   const weaveProbe = `(() => {
-    const rows = [...document.querySelectorAll('[data-section="ball.details"] .hud__subgroup')[0]
-      .querySelector('.hud__subgroup-body').children];
+    const group = document.querySelectorAll('[data-section="ball.details"] .hud__subgroup')[1];
+    const rows = [...group.querySelector('.hud__subgroup-body').children];
     const row = (name) => rows.find((item) => item.textContent.trim().startsWith(name));
     const input = (name) => row(name).querySelector('input');
     return {
-      weave: input('Weave').checked,
-      agilityDisabled: input('Agility').disabled,
-      sightDisabled: input('Sight').disabled,
-      wallsDisabled: input('Walls').disabled,
+      weave: group.querySelector('.hud__subgroup-title input').checked,
+      shown: rows.filter((item) => item.getClientRects().length > 0)
+        .map((item) => item.textContent.trim().match(/^[A-Za-z]+/)?.[0]),
       walls: input('Walls').checked,
       agility: input('Agility').value,
       sight: input('Sight').value,
-      order: rows.map((item) => item.textContent.trim().match(/^[A-Za-z]+/)?.[0]).join(),
     };
   })()`;
   let weave = await page.evaluate(weaveProbe);
-  check('Ball card: Agility, Sight and Walls follow Weave, greyed out while Weave is off',
-    weave.order.endsWith('Weave,Agility,Sight,Walls') && !weave.weave && weave.agilityDisabled
-      && weave.sightDisabled && weave.wallsDisabled && weave.walls
+  check('Ball card: Weave is off by default and hides Agility, Sight and Walls',
+    !weave.weave && weave.shown.length === 0 && weave.walls
       && weave.agility === '50' && weave.sight === '50', JSON.stringify(weave));
-  const weaveToggle = `[...document.querySelectorAll('[data-section="ball.details"] .hud__subgroup')[0]
-    .querySelector('.hud__subgroup-body').children]
-    .find((item) => item.textContent.trim().startsWith('Weave')).querySelector('input').click()`;
+  const weaveToggle = `document.querySelectorAll('[data-section="ball.details"] .hud__subgroup')[1]
+    .querySelector('.hud__subgroup-title input').click()`;
   await page.evaluate(weaveToggle);
   weave = await page.evaluate(weaveProbe);
-  check('Ball card: turning Weave on enables Agility, Sight and Walls',
-    weave.weave && !weave.agilityDisabled && !weave.sightDisabled && !weave.wallsDisabled, JSON.stringify(weave));
+  check('Ball card: turning Weave on shows Agility, Sight and Walls',
+    weave.weave && weave.shown.join() === 'Agility,Sight,Walls', JSON.stringify(weave));
   await page.evaluate(weaveToggle);
-  check('Ball card: Circle shows Turn and Opacity', card.shapeRows.join() === 'Turn,Opacity', card.shapeRows.join());
+  check('Ball card: Circle shows Turn', card.shapeRows.join() === 'Turn', card.shapeRows.join());
   const shapeTurn = await page.evaluate(`(() => {
-    const select = document.querySelectorAll('[data-section="ball.details"] .hud__subgroup')[2]
+    const select = document.querySelectorAll('[data-section="ball.details"] .hud__subgroup')[3]
       .querySelector('.hud__subgroup-body select');
     return { value: select.value, disabled: select.disabled, options: [...select.options].map((o) => o.value).join() };
   })()`);
@@ -411,8 +416,44 @@ async function runSettingsCards(page, url) {
     select.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
   card = await page.evaluate(BALL_CARD_PROBE);
-  check('Ball card: Sparkle shows Turn, Curve and Opacity',
-    card.shapeRows.join() === 'Turn,Curve,Opacity', card.shapeRows.join());
+  check('Ball card: Sparkle shows Turn and Curve',
+    card.shapeRows.join() === 'Turn,Curve', card.shapeRows.join());
+
+  // `Skin` (spec `Proposed: tidy the Ball card, and a Skin choice`): Plain
+  // and the marbles; on another shape than Circle the row says so.
+  const skinRow = `[...document.querySelectorAll('.hud__group--ball > .hud__control--select')]
+    .find((row) => row.textContent.startsWith('Skin'))`;
+  const setSelect = (row, value) => `(() => {
+    const select = ${row}.querySelector('select');
+    select.value = '${value}';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`;
+  const skinProbe = `(() => {
+    const row = ${skinRow};
+    const select = row.querySelector('select');
+    return {
+      label: row.querySelector('span').textContent,
+      value: select.value,
+      options: [...select.options].map((o) => o.textContent).join(),
+    };
+  })()`;
+  let skin = await page.evaluate(skinProbe);
+  check('Ball card: Skin offers Plain, Glass and the marbles, Plain by default, no note',
+    skin.value === 'off' && skin.label === 'Skin'
+      && skin.options === "Plain,Glass,Swirl,Cat's eye,Onionskin,Strobe", JSON.stringify(skin));
+  await page.evaluate(setSelect(skinRow, 'swirl'));
+  await sleep(200);
+  skin = await page.evaluate(skinProbe);
+  check('Ball card: a skin on Sparkle says circle only',
+    skin.value === 'swirl' && skin.label === 'Skin · circle only', skin.label);
+  const shapeRow = `[...document.querySelectorAll('.hud__group--ball > .hud__control--select')]
+    .find((row) => row.textContent.startsWith('Shape'))`;
+  await page.evaluate(setSelect(shapeRow, 'circle'));
+  await sleep(300);
+  skin = await page.evaluate(skinProbe);
+  check('Ball card: Swirl on Circle: no note', skin.label === 'Skin', skin.label);
+  await page.evaluate(setSelect(skinRow, 'off'));
+  await page.evaluate(setSelect(shapeRow, 'sparkle'));
 
   // A picked row stays in My Panel, disabled, while its effect is off.
   await page.evaluate(`${BALL_FX_TOGGLE.main}.click()`);
@@ -1285,6 +1326,908 @@ async function runAutoBackup(page, url) {
   }
 }
 
+// Audio panel `Output` (spec `Proposed Stereo Impact Sound`): Stereo by
+// default (since 2026-11-28), Mono kept on this device across reloads, named
+// in the overlay, and voices start without errors. Not covered: whether it sounds
+// right; that is the hands-on check.
+const OUTPUT_SELECT = `[...document.querySelectorAll('#settings-panel select')].find((select) =>
+  select.closest('label, .hud__control, div')?.textContent?.includes('Output'))`;
+
+async function runAudioOutput(page, url) {
+  await page.evaluate(`localStorage.removeItem('dotping.audioOutput.v1')`);
+  await loadApp(page, `${url}?dbg=audio`, DESKTOP);
+  await click(page, '.settings-button');
+  await page.evaluate(`document.querySelector('.hud__tab[data-tab="audio"]').click()`);
+  await sleep(100);
+  const initial = await page.evaluate(`(() => {
+    const select = ${OUTPUT_SELECT};
+    return select ? { value: select.value, options: [...select.options].map((option) => option.textContent) } : null;
+  })()`);
+  check('Audio Output: shown with Mono and Stereo, Stereo by default',
+    initial?.value === 'stereo' && initial.options.join(',') === 'Mono,Stereo', JSON.stringify(initial));
+  check('Audio Output: the overlay names stereo',
+    (await page.evaluate(`document.querySelector('.debug')?.textContent ?? ''`)).includes('\naudio_output=stereo\n'));
+
+  await page.evaluate(`(() => {
+    const select = ${OUTPUT_SELECT};
+    select.value = 'mono';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await sleep(200);
+  check('Audio Output: Mono is stored for this device',
+    (await page.evaluate(`localStorage.getItem('dotping.audioOutput.v1')`)) === 'mono');
+
+  await loadApp(page, `${url}?dbg=audio`, DESKTOP);
+  // A real click unlocks the AudioContext, as a user's first tap does.
+  await click(page, 'canvas');
+  const live = await waitFor('mono voices', () => page.evaluate(`(() => {
+    const text = document.querySelector('.debug')?.textContent ?? '';
+    const voices = Number(/audio_active_voices=(\\d+)/.exec(text)?.[1] ?? 0);
+    const started = /audio_context=running/.test(text) && voices > 0;
+    return started ? text : null;
+  })()`), 8000).catch(() => null);
+  const shown = live ?? await page.evaluate(`document.querySelector('.debug')?.textContent ?? ''`);
+  check('Audio Output: Mono survives a reload and voices start',
+    Boolean(live) && live.includes('\naudio_output=mono\n'),
+    shown.split('\n').filter((line) => /^audio_(output|context|enabled|active_voices)=/.test(line)).join(' '));
+
+  await page.evaluate(`localStorage.removeItem('dotping.audioOutput.v1')`);
+}
+
+// The spin sound in the main app (spec `Proposed: the spin sound in the main
+// app`): the Audio card's third tab `Spin` holds the six rows, the tone rows
+// grey out while it is off, it fits a phone; turned on, the overlay names it,
+// and with the motor running the voice sounds. Not covered: how it sounds.
+const SPIN_SOUND_PROBE = `(() => {
+  const panel = document.querySelector('.hud__audio-panel[data-audio-panel="spin"]');
+  const rows = [...(panel?.querySelectorAll('.hud__control') ?? [])];
+  const row = (text) => rows.find((element) => element.querySelector('span')?.textContent === text);
+  return {
+    tabs: [...document.querySelectorAll('.hud__audio-tab')].map((tab) => tab.textContent).join(','),
+    // The three tabs stand on one row.
+    tabRows: new Set([...document.querySelectorAll('.hud__audio-tab')]
+      .map((tab) => Math.round(tab.getBoundingClientRect().top))).size,
+    shown: panel ? !panel.hidden : false,
+    // A line under the tabs parts them from the rows.
+    divider: getComputedStyle(document.querySelector('.hud__audio-tabs')).borderBottomStyle,
+    rows: rows.map((element) => element.querySelector('span')?.textContent).join(','),
+    disabled: rows.filter((element) => element.querySelector('input, select')?.disabled)
+      .map((element) => element.querySelector('span')?.textContent).join(','),
+    choice: row('Spin sound')?.querySelector('select').value ?? null,
+    marks: row('Marks')?.querySelector('.hud__value')?.textContent ?? null,
+    // \`Volume\`, the last row of each tab, and its value text.
+    volumes: ['ball', 'particle', 'spin'].map((id) => {
+      const last = [...document.querySelectorAll('.hud__audio-panel[data-audio-panel="' + id + '"] .hud__control')].at(-1);
+      return (last?.querySelector('span')?.textContent ?? '') + ' ' + (last?.querySelector('.hud__value')?.textContent ?? '');
+    }).join(','),
+    line: (document.querySelector('.debug')?.textContent ?? '').split('\\n')
+      .find((text) => text.startsWith('spin_sound=')) ?? '',
+    scrollWidth: document.documentElement.scrollWidth,
+  };
+})()`;
+
+// The app keeps its working state across reloads, so the run sets every row
+// it changed back through the UI (the next reload saves that).
+const setSpinSound = (value) => `(() => {
+  const select = document.querySelector('.hud__audio-panel[data-audio-panel="spin"] select');
+  select.value = '${value}';
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+})()`;
+const SET_MOTOR = (on, driveTop) => `(() => {
+  const spin = document.querySelector('.hud__group--spin');
+  const motor = [...spin.querySelectorAll('.hud__toggle')]
+    .find((row) => row.querySelector('span')?.textContent === 'Motor').querySelector('input');
+  if (motor.checked !== ${on}) motor.click();
+  const drive = [...spin.querySelectorAll('.hud__control')]
+    .find((row) => row.querySelector('span')?.textContent === 'Motor speed').querySelector('input');
+  drive.value = ${driveTop} ? drive.max : '0';
+  drive.dispatchEvent(new Event('input', { bubbles: true }));
+})()`;
+
+// Value texts stay on one line inside their column over each slider's whole
+// range (user, 2026-12-05: `1.25 · major 3rd` wrapped while sliding). Sweeps
+// every slider of the Audio card's three tabs, then puts each one back.
+const AUDIO_VALUE_SWEEP = `(() => {
+  const card = document.querySelector('.hud__group--audio');
+  const tabs = [...card.querySelectorAll('.hud__audio-tab')];
+  const bad = [];
+  let rows = 0;
+  for (const tab of tabs) {
+    tab.click();
+    const panel = card.querySelector('.hud__audio-panel[data-audio-panel="' + tab.dataset.audioPanel + '"]');
+    for (const row of panel.querySelectorAll('.hud__control')) {
+      const input = row.querySelector('input[type="range"]');
+      const value = row.querySelector('.hud__value');
+      if (!input || !value) continue;
+      rows += 1;
+      const start = input.value;
+      const line = parseFloat(getComputedStyle(value).lineHeight) || 20;
+      for (let step = Number(input.min); step <= Number(input.max); step += Number(input.step) || 1) {
+        input.value = String(step);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        const box = value.getBoundingClientRect();
+        const rowBox = row.getBoundingClientRect();
+        if (value.scrollWidth > value.clientWidth + 1 || box.height > line * 1.5 || box.right > rowBox.right + 1) {
+          bad.push(row.querySelector('span').textContent + ' "' + value.textContent + '" ' + value.scrollWidth + '>' + value.clientWidth);
+          break;
+        }
+      }
+      input.value = start;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }
+  tabs.find((tab) => tab.dataset.audioPanel === 'spin').click();
+  const waves = [...card.querySelectorAll('.hud__audio-panel[data-audio-panel="spin"] .hud__control--select')]
+    .filter((row) => /^Wave /.test(row.querySelector('span').textContent));
+  const tops = new Set(waves.map((row) => Math.round(row.getBoundingClientRect().top)));
+  const fit = waves.every((row) => {
+    const select = row.querySelector('select');
+    return select.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1
+      && select.getBoundingClientRect().width >= 80;
+  });
+  return { rows, bad, waves: waves.length, waveRows: tops.size, fit };
+})()`;
+
+async function runSpinSound(page, url) {
+  for (const viewport of [DESKTOP, PHONE]) {
+    const label = viewport === DESKTOP ? 'desktop' : 'phone 360px';
+    await loadApp(page, `${url}?debug=1`, viewport);
+    // A real click unlocks the AudioContext, as a user's first tap does.
+    await click(page, 'canvas');
+    await click(page, '.settings-button');
+    // On a phone the tab bar scrolls; bring the tab into view first.
+    await page.evaluate(`(() => {
+      const tab = document.querySelector('.hud__tab[data-tab="audio"]');
+      tab.scrollIntoView({ inline: 'center', block: 'nearest' });
+      tab.click();
+    })()`);
+    await sleep(100);
+    await click(page, '.hud__audio-tab[data-audio-panel="spin"]');
+    // On by default since 2026-12-05: Hum, Sine + Sine, the spin Volume +6 dB.
+    const start = await page.evaluate(SPIN_SOUND_PROBE);
+    check(`${label}: Audio tabs Ball, Particle, Spin on one row over a dividing line; the Spin tab holds the spin sound rows and Volume`,
+      start.tabs === 'Ball,Particle,Spin' && start.shown
+        && start.rows === 'Spin sound,Marks,Wave 1,Wave 2,Pitch ratio,Mix,Volume' && start.tabRows === 1
+        && start.divider === 'solid' && start.scrollWidth <= viewport.width,
+      JSON.stringify(start));
+    check(`${label}: Spin sound starts on as Hum (60, Sine + Sine), the rows alive, the overlay names it`,
+      start.choice === 'hum' && start.disabled === '' && start.marks === '60 /turn'
+        && start.line.startsWith('spin_sound=hum N=60 ') && start.line.includes(' wave=sine+sine '),
+      JSON.stringify(start));
+    check(`${label}: each Audio tab ends with Volume: Ball and Particle 0 dB, Spin +6 dB`,
+      start.volumes === 'Volume 0 dB,Volume 0 dB,Volume +6 dB', JSON.stringify(start));
+    await page.evaluate(setSpinSound('off'));
+    await sleep(300);
+    const off = await page.evaluate(SPIN_SOUND_PROBE);
+    check(`${label}: Off greys the tone rows and Volume and clears the overlay line`,
+      off.choice === 'off' && off.disabled === 'Marks,Wave 1,Wave 2,Pitch ratio,Mix,Volume'
+        && off.marks === '60 /turn' && off.line === '',
+      JSON.stringify(off));
+    await page.evaluate(setSpinSound('hum'));
+    await sleep(300);
+    const sweep = await page.evaluate(AUDIO_VALUE_SWEEP);
+    check(`${label}: every Audio value text stays on one line in its column over the slider's range`,
+      sweep.rows === 12 && sweep.bad.length === 0, JSON.stringify(sweep));
+    check(`${label}: Wave 1 and Wave 2 side by side on one row, each select whole`,
+      sweep.waves === 2 && sweep.waveRows === 1 && sweep.fit, JSON.stringify(sweep));
+  }
+  // With the motor at full drive the voice sounds (its gain is above 0).
+  await page.evaluate(`document.querySelector('.hud__tab[data-tab="spin"]').click()`);
+  await sleep(100);
+  await page.evaluate(SET_MOTOR(true, true));
+  const level = await waitFor('spin sound level', () => page.evaluate(`(() => {
+    const line = (document.querySelector('.debug')?.textContent ?? '').split('\\n')
+      .find((text) => text.startsWith('spin_sound=')) ?? '';
+    const value = Number(/level=([0-9.]+)/.exec(line)?.[1] ?? 0);
+    return value > 0.005 ? line : null;
+  })()`), 8000).catch(() => null);
+  check('phone 360px: with the motor running the spin sound sounds (overlay level > 0)',
+    Boolean(level), level ?? 'no level');
+  // Stereo is the default \`Output\`: the voice is placed by the Ball.
+  check('phone 360px: in Stereo the spin sound line shows its pan',
+    /level=[0-9.]+ pan=-?[0-9.]+$/.test(level ?? ''), level ?? 'no level');
+  // Hum stays on: the default.
+  await page.evaluate(SET_MOTOR(false, false));
+  await sleep(200);
+}
+
+// `Gravity core` and `Core radius` on the Mode card (2026-12-02): the slider
+// is greyed out while the core is off, the overlay names the core and the
+// radius in use, and the rows fit a phone.
+const GRAVITY_CORE_PROBE = `(() => {
+  const card = document.querySelector('.hud__group--mode');
+  const toggle = [...card.querySelectorAll('.hud__toggle')]
+    .find((row) => row.querySelector('span')?.textContent === 'Gravity core');
+  const radius = [...card.querySelectorAll('.hud__control')]
+    .find((row) => row.querySelector('label, span')?.textContent === 'Core radius');
+  const debug = document.querySelector('.debug')?.textContent ?? '';
+  return {
+    found: Boolean(toggle && radius),
+    checked: toggle?.querySelector('input').checked ?? null,
+    disabled: radius?.querySelector('input').disabled ?? null,
+    value: radius?.querySelector('.hud__value')?.textContent ?? null,
+    core: debug.split(/\\s+/).filter((part) => part.startsWith('gravity_co')).join(' '),
+    scrollWidth: document.documentElement.scrollWidth,
+  };
+})()`;
+
+async function runGravityCore(page, url) {
+  for (const viewport of [DESKTOP, PHONE]) {
+    const label = viewport === DESKTOP ? 'desktop' : 'phone 360px';
+    await loadApp(page, `${url}?debug=1`, viewport);
+    await click(page, '.settings-button');
+    await click(page, '.hud__tab[data-tab="mode"]');
+    const off = await page.evaluate(GRAVITY_CORE_PROBE);
+    check(`${label}: Mode card has Gravity core and Core radius, greyed out while off`,
+      off.found && off.checked === false && off.disabled === true && off.value === '94' && off.core === '',
+      JSON.stringify(off));
+    await page.evaluate(`(() => {
+      const card = document.querySelector('.hud__group--mode');
+      [...card.querySelectorAll('.hud__toggle')]
+        .find((row) => row.querySelector('span')?.textContent === 'Gravity core').querySelector('input').click();
+    })()`);
+    await sleep(300);
+    const on = await page.evaluate(GRAVITY_CORE_PROBE);
+    check(`${label}: Gravity core on enables Core radius; overlay names it`,
+      on.checked === true && on.disabled === false && on.core === 'gravity_contact=core gravity_core=94',
+      JSON.stringify(on));
+    await page.evaluate(`(() => {
+      const card = document.querySelector('.hud__group--mode');
+      const input = [...card.querySelectorAll('.hud__control')]
+        .find((row) => row.querySelector('label, span')?.textContent === 'Core radius').querySelector('input');
+      input.value = input.max;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await sleep(300);
+    const max = await page.evaluate(GRAVITY_CORE_PROBE);
+    check(`${label}: Core radius reaches 400; no sideways scroll`,
+      max.value === '400' && max.core === 'gravity_contact=core gravity_core=400' && max.scrollWidth <= viewport.width,
+      JSON.stringify(max));
+    // Leave the working state as it was for the checks that follow.
+    await page.evaluate(`(() => {
+      const card = document.querySelector('.hud__group--mode');
+      const input = [...card.querySelectorAll('.hud__control')]
+        .find((row) => row.querySelector('label, span')?.textContent === 'Core radius').querySelector('input');
+      input.value = '${Math.round(1000 * Math.log(94 / 10) / Math.log(40))}';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      [...card.querySelectorAll('.hud__toggle')]
+        .find((row) => row.querySelector('span')?.textContent === 'Gravity core').querySelector('input').click();
+    })()`);
+    await sleep(300);
+    const reset = await page.evaluate(GRAVITY_CORE_PROBE);
+    check(`${label}: Gravity core back off`, reset.checked === false && reset.value === '94' && reset.core === '',
+      JSON.stringify(reset));
+  }
+}
+
+// Evaluates to the Spin card's rows and the overlay's spin lines.
+const SPIN_INPUT_PROBE = `(() => {
+  const card = document.querySelector('.hud__group--spin');
+  const toggle = [...card.querySelectorAll('.hud__toggle')]
+    .find((row) => row.querySelector('span')?.textContent === 'Spin by hand');
+  const row = (text) => [...card.querySelectorAll('.hud__control')]
+    .find((element) => element.querySelector('label, span')?.textContent === text);
+  const motor = [...card.querySelectorAll('.hud__toggle')]
+    .find((row) => row.querySelector('span')?.textContent === 'Motor');
+  const drive = row('Motor speed');
+  const overlay = (document.querySelector('.debug')?.textContent ?? '').split('\\n');
+  const spin = overlay.find((line) => line.startsWith('ball_spin='));
+  return {
+    found: Boolean(toggle && motor && drive),
+    gone: !row('Spin input') && !row('Turn by'),
+    byHand: toggle?.querySelector('input').checked ?? null,
+    motor: motor?.querySelector('input').checked ?? null,
+    driveText: drive?.querySelector('.hud__value')?.textContent,
+    // Greyed while Motor is off; the scale L, 0, R above the slider.
+    driveEnabled: drive ? !drive.querySelector('input').disabled : null,
+    scale: [...(drive?.querySelectorAll('.hud__scale span') ?? [])].map((mark) => mark.textContent).join(','),
+    // Spin by hand and Motor on one row.
+    toggleRows: new Set([toggle, motor].filter(Boolean)
+      .map((element) => Math.round(element.getBoundingClientRect().top))).size,
+    // The label Motor speed on one line.
+    driveLabelFits: drive ? (() => {
+      const name = drive.querySelector('span');
+      return name.getBoundingClientRect().height <= (parseFloat(getComputedStyle(name).lineHeight) || 20) * 1.5;
+    })() : null,
+    // The value text on one line inside its column and the row.
+    driveFits: drive ? (() => {
+      const value = drive.querySelector('.hud__value');
+      const line = parseFloat(getComputedStyle(value).lineHeight) || 20;
+      return value.scrollWidth <= value.clientWidth + 1 && value.getBoundingClientRect().height <= line * 1.5
+        && value.getBoundingClientRect().right <= drive.getBoundingClientRect().right + 1;
+    })() : null,
+    torqueText: row('Torque')?.querySelector('.hud__value')?.textContent,
+    torqueEnabled: row('Torque') ? !row('Torque').querySelector('input').disabled : null,
+    lines: overlay.filter((line) => /^(spin_input|turn_by|motor|spin_drive|torque)=/.test(line)).join(' '),
+    // The wall press and the wall's grip (Wall friction x Friction).
+    wallLine: overlay.find((line) => line.startsWith('wall_press=')) ?? '',
+    ballSpin: spin ? Number(spin.slice('ball_spin='.length)) : null,
+    scrollWidth: document.documentElement.scrollWidth,
+  };
+})()`;
+
+// `Spin by hand`, `Motor` and `Motor speed` on the Spin card (the other ways
+// are in `Spin Lab`): the connected motor spins the Ball up, off it coasts,
+// connected at 0 it brakes, and the overlay names what acts.
+async function runSpinInput(page, url) {
+  const toggleRow = (text) => page.evaluate(`(() => {
+    const card = document.querySelector('.hud__group--spin');
+    [...card.querySelectorAll('.hud__toggle')]
+      .find((row) => row.querySelector('span')?.textContent === '${text}').querySelector('input').click();
+  })()`);
+  const toggleByHand = () => toggleRow('Spin by hand');
+  const toggleMotor = () => toggleRow('Motor');
+  const setSlider = (text, value) => page.evaluate(`(() => {
+    const card = document.querySelector('.hud__group--spin');
+    const input = [...card.querySelectorAll('.hud__control')]
+      .find((row) => row.querySelector('label, span')?.textContent === '${text}').querySelector('input');
+    input.value = '${value}';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  const setDrive = (value) => setSlider('Motor speed', value);
+  const setTorque = (value) => setSlider('Torque', value);
+  for (const viewport of [DESKTOP, PHONE]) {
+    const label = viewport === DESKTOP ? 'desktop' : 'phone 360px';
+    await loadApp(page, `${url}?debug=1`, viewport);
+    await click(page, '.settings-button');
+    await click(page, '.hud__tab[data-tab="spin"]');
+    const off = await page.evaluate(SPIN_INPUT_PROBE);
+    check(`${label}: Spin card has Spin by hand and Motor (off) on one row, and Motor speed greyed under L 0 R; no Spin input or Turn by`,
+      off.found && off.gone && off.byHand === false && off.motor === false && off.driveText === '0'
+        && off.driveEnabled === false && off.scale === 'L,0,R' && off.toggleRows === 1
+        && off.torqueText === '1.00x' && off.torqueEnabled === false && off.lines === ''
+        && /^wall_press=0\.00 grip=\d\.\d{3}$/.test(off.wallLine),
+      JSON.stringify(off));
+    await toggleByHand();
+    await toggleMotor();
+    // Past the top: the slider holds at 1000 rpm.
+    await setDrive(100);
+    await sleep(1500);
+    const on = await page.evaluate(SPIN_INPUT_PROBE);
+    check(`${label}: Spin by hand and Motor on; Motor speed right spins the Ball up; 1000 rpm and the label fit; overlay names both`,
+      on.byHand === true && on.motor === true && on.driveText === '1000 rpm' && on.ballSpin > 15
+        && on.driveEnabled === true && on.driveFits === true && on.driveLabelFits === true
+        && on.torqueText === '1.00x' && on.torqueEnabled === true
+        && on.lines === 'spin_input=spinFlick turn_by=grip motor=on spin_drive=104.72 torque=1.00x' && on.scrollWidth <= viewport.width,
+      JSON.stringify(on));
+    // Motor off at R: no load, the Ball coasts (no Spin damping here).
+    await toggleMotor();
+    await sleep(500);
+    const coast = await page.evaluate(SPIN_INPUT_PROBE);
+    check(`${label}: Motor off at R: the Ball coasts; the slider keeps its speed, greyed`,
+      coast.motor === false && coast.driveText === '1000 rpm' && coast.driveEnabled === false
+        && Math.abs(coast.ballSpin - on.ballSpin) < 1.5
+        && coast.lines === 'spin_input=spinFlick turn_by=grip',
+      JSON.stringify({ coast, before: on.ballSpin }));
+    // Motor on at 0: shorted, it brakes (63% gone in one drive time, 0.25 s
+    // for the default Ball).
+    await setDrive(0);
+    await toggleMotor();
+    await sleep(1500);
+    const brake = await page.evaluate(SPIN_INPUT_PROBE);
+    check(`${label}: Motor on at 0 brakes the spin; overlay shows the drive at 0`,
+      brake.motor === true && brake.driveText === '0' && brake.ballSpin < coast.ballSpin * 0.5
+        && brake.lines === 'spin_input=spinFlick turn_by=grip motor=on spin_drive=0.00 torque=1.00x',
+      JSON.stringify({ brake, before: coast.ballSpin }));
+    // `Torque` at its top: the row and the overlay say 10x; back to 1x.
+    await setTorque(40);
+    await sleep(200);
+    const strong = await page.evaluate(SPIN_INPUT_PROBE);
+    await setTorque(20);
+    await sleep(200);
+    const back = await page.evaluate(SPIN_INPUT_PROBE);
+    check(`${label}: Torque reads 10.0x at the top and 1.00x in the middle; the overlay follows`,
+      strong.torqueText === '10.0x' && strong.lines.endsWith('torque=10.00x')
+        && back.torqueText === '1.00x' && back.lines.endsWith('torque=1.00x'),
+      JSON.stringify({ strong, back }));
+    // Leave the working state as it was for the checks that follow.
+    await toggleMotor();
+    await toggleByHand();
+    await sleep(300);
+    const reset = await page.evaluate(SPIN_INPUT_PROBE);
+    check(`${label}: spin by hand and Motor back off`,
+      reset.byHand === false && reset.motor === false && reset.driveText === '0' && reset.lines === '',
+      JSON.stringify(reset));
+  }
+}
+
+// The Spin tab (spec `Proposed: a Spin tab`): its rows in order, under
+// `Ball` and `Dots`; the Ball and Particles cards no longer hold them.
+const SPIN_CARD_PROBE = `(() => {
+  // A pair of rows (Spin by hand + Motor) reads as both labels.
+  const label = (row) => row.classList.contains('hud__pair')
+    ? [...row.children].map((child) => child.querySelector('label, span')?.textContent ?? '').join(' + ')
+    : row.querySelector('label, span')?.textContent ?? '';
+  const subgroups = (selector) => [...document.querySelectorAll(selector)].map((group) => ({
+    title: group.querySelector('.hud__subgroup-title')?.textContent,
+    rows: [...group.querySelector('.hud__subgroup-body').children].map(label),
+  }));
+  const spin = document.querySelector('.hud__group--spin');
+  return {
+    title: spin?.querySelector('.hud__group-title')?.textContent,
+    pin: Boolean(spin?.querySelector('.hud__group-title-action')),
+    groups: subgroups('.hud__group--spin .hud__subgroup'),
+    ballMotion: subgroups('[data-section="ball.details"] .hud__subgroup')[0]?.rows ?? [],
+    particleMotion: subgroups('[data-section="particles.details"] .hud__subgroup')[0]?.rows ?? [],
+    particleMain: [...document.querySelector('.hud__group--particles').children]
+      .filter((child) => child.classList.contains('hud__control'))
+      .map((child) => child.querySelector('label, span')?.textContent),
+    scrollWidth: document.documentElement.scrollWidth,
+  };
+})()`;
+
+async function runSpinCard(page, url) {
+  for (const viewport of [DESKTOP, PHONE]) {
+    const label = viewport === DESKTOP ? 'desktop' : 'phone 360px';
+    await loadApp(page, `${url}?debug=1`, viewport);
+    await click(page, '.settings-button');
+    await click(page, '.hud__tab[data-tab="spin"]');
+    const probe = await page.evaluate(SPIN_CARD_PROBE);
+    const rows = probe.groups.map((group) => `${group.title}: ${group.rows.join(', ')}`).join(' | ');
+    check(`${label}: Spin tab holds the spin rows under Ball and Dots, in order, with a pin`,
+      probe.title === 'Spin' && probe.pin
+        && rows === 'Ball: Spin by hand + Motor, Motor speed, Torque, Spin damping, Swerve, Strength | Dots: Spin damping'
+        && probe.scrollWidth <= viewport.width,
+      JSON.stringify({ rows, title: probe.title, pin: probe.pin, scrollWidth: probe.scrollWidth }));
+    check(`${label}: Ball and Particles Motion keep only their own rows`,
+      probe.ballMotion.join() === 'Ball mode,Damping'
+        && probe.particleMotion.join() === 'Damping',
+      JSON.stringify({ ball: probe.ballMotion, particles: probe.particleMotion }));
+    check(`${label}: Particles main rows are Count, Size, Weight, Color, Skin, Shape`,
+      probe.particleMain.join() === 'Count,Size,Weight,Color,Skin,Shape', probe.particleMain.join());
+    // The Ball card's `Skin` draws the marble (spec `Proposed: tidy the Ball
+    // card, and a Skin choice`); the overlay says which.
+    const skinOverlay = async (value) => {
+      await page.evaluate(`(() => {
+        const select = [...document.querySelectorAll('.hud__group--ball > .hud__control--select')]
+          .find((row) => row.textContent.startsWith('Skin')).querySelector('select');
+        select.value = '${value}';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await sleep(400);
+      return (await page.evaluate(`document.querySelector('.debug')?.textContent ?? ''`))
+        .split('\n').filter((line) => line.startsWith('ball_skin=')).join();
+    };
+    const swirl = await skinOverlay('swirl');
+    const plain = await skinOverlay('off');
+    check(`${label}: Skin Swirl draws the marble, Plain the palette Ball (overlay)`,
+      swirl.startsWith('ball_skin=marble:swirl') && plain === '', JSON.stringify({ swirl, plain }));
+    await checkParticleSkinRows(page, label);
+    await checkBallSkinRows(page, label);
+  }
+}
+
+// The Ball card's `Skin` rows, as on the Particles card (spec `Proposed: one
+// skin vocabulary for the Ball and the dots`): `Palette colors` draws the
+// simple design tinted by the Ball's colour, `Marble colors` the detailed
+// marble; `Gloss` off names itself on the overlay; `Glass` shows only
+// `Palette colors`, `Strobe` only `Marble colors`; `Rim` greys out under a
+// drawn skin.
+const BALL_SKIN_PROBE = `(() => {
+  const card = document.querySelector('.hud__group--ball');
+  const skin = [...card.querySelectorAll(':scope > .hud__control--select')]
+    .find((row) => row.querySelector('span')?.textContent.startsWith('Skin'));
+  const color = card.querySelector(':scope > .hud__skin-sub > .hud__control--select');
+  const gloss = card.querySelector(':scope > .hud__skin-sub > .hud__toggle');
+  const rim = [...card.querySelectorAll('[data-section="ball.details"] .hud__toggle')]
+    .find((row) => row.textContent.trim() === 'Rim');
+  const left = (row) => Math.round(row?.querySelector('select, input')?.getBoundingClientRect().left ?? -1);
+  const overlay = (document.querySelector('.debug')?.textContent ?? '')
+    .split('\\n').filter((line) => line.startsWith('ball_skin=')).join();
+  return {
+    skin: skin?.querySelector('select').value,
+    color: color && { value: color.querySelector('select').value, disabled: color.querySelector('select').disabled,
+      options: [...color.querySelectorAll('option')].map((o) => o.textContent).join() },
+    gloss: gloss && { checked: gloss.querySelector('input').checked, disabled: gloss.querySelector('input').disabled },
+    rimDisabled: rim?.querySelector('input')?.disabled ?? null,
+    aligned: left(skin) > 0 && left(skin) === left(color),
+    overlay,
+  };
+})()`;
+
+async function checkBallSkinRows(page, label) {
+  const set = (which, value) => page.evaluate(`(() => {
+    const card = document.querySelector('.hud__group--ball');
+    const row = '${which}' === 'color'
+      ? card.querySelector(':scope > .hud__skin-sub > .hud__control--select')
+      : [...card.querySelectorAll(':scope > .hud__control--select')]
+        .find((item) => item.querySelector('span')?.textContent.startsWith('Skin'));
+    const select = row.querySelector('select');
+    select.value = '${value}';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const clickGloss = () => page.evaluate(
+    `document.querySelector('.hud__group--ball > .hud__skin-sub > .hud__toggle input').click()`,
+  );
+  const probe = async () => {
+    await sleep(400);
+    return page.evaluate(BALL_SKIN_PROBE);
+  };
+  await page.evaluate(`document.querySelector('.hud__tab[data-tab="ball"]').click()`);
+  await set('skin', 'off');
+  const plain = await probe();
+  await set('skin', 'swirl');
+  const marble = await probe();
+  await set('color', 'tint');
+  const simple = await probe();
+  await clickGloss();
+  const matt = await probe();
+  await set('skin', 'glass');
+  const glass = await probe();
+  await set('skin', 'strobe');
+  const strobe = await probe();
+  await set('skin', 'onionskin');
+  const onionskin = await probe();
+  check(`${label}: Ball Skin rows as on the Particles card: Marble colors by default, Palette colors draws the simple design, Gloss, one-way designs, Rim greyed`,
+    plain.aligned && plain.color?.options === 'Palette colors,Marble colors'
+      && plain.color.value === 'own' && plain.color.disabled && plain.gloss?.disabled && plain.rimDisabled === false
+      && plain.overlay === ''
+      && marble.overlay.startsWith('ball_skin=marble:swirl') && !marble.color.disabled && marble.rimDisabled === true
+      && simple.overlay.startsWith('ball_skin=simple:swirl spin_blur=')
+      && matt.overlay.startsWith('ball_skin=simple:swirl gloss=off') && matt.gloss.checked === false
+      && glass.overlay.startsWith('ball_skin=simple:glass gloss=off') && glass.color.value === 'tint' && glass.color.disabled
+      && strobe.overlay.startsWith('ball_skin=simple:strobe gloss=off') && strobe.color.value === 'tint' && !strobe.color.disabled
+      && onionskin.overlay.startsWith('ball_skin=simple:onionskin gloss=off') && onionskin.color.value === 'tint' && !onionskin.color.disabled,
+    JSON.stringify({ plain, marble, simple, matt, glass, strobe, onionskin }));
+  // Back to today's look.
+  await set('skin', 'swirl');
+  await set('color', 'own');
+  await clickGloss();
+  await set('skin', 'off');
+  const back = await probe();
+  check(`${label}: Ball Skin back to Plain, Marble colors, gloss on`,
+    back.overlay === '' && back.color.value === 'own' && back.gloss.checked, JSON.stringify(back));
+  await page.evaluate(`document.querySelector('.hud__tab[data-tab="spin"]').click()`);
+}
+
+// The Particles card's `Skin`, with its colours and `Gloss` on the lines
+// under it in the same column (spec `Proposed: one skin vocabulary for the
+// Ball and the dots`, layout): the menu drives the dots' marble as the URL
+// switches do; colours and Gloss grey out while `Plain` (colours also under
+// `Glass`, showing `Palette colors`); `Rim %` greys out under a drawn skin.
+const PARTICLE_SKIN_PROBE = `(() => {
+  const card = document.querySelector('.hud__group--particles');
+  const rowOf = (selector, start) => [...card.querySelectorAll(selector)]
+    .find((row) => row.querySelector('span, label')?.textContent.startsWith(start));
+  const skin = rowOf(':scope > .hud__control--select', 'Skin');
+  const color = card.querySelector(':scope > .hud__skin-sub > .hud__control--select');
+  const gloss = card.querySelector(':scope > .hud__skin-sub > .hud__toggle');
+  const left = (row) => Math.round(row?.querySelector('select, input')?.getBoundingClientRect().left ?? -1);
+  const rim = rowOf('[data-section="particles.details"] .hud__control', 'Rim %');
+  const overlay = (document.querySelector('.debug')?.textContent ?? '')
+    .split('\\n').filter((line) => line.startsWith('particle_skin=')).join();
+  return {
+    skin: skin && { label: skin.querySelector('span').textContent, value: skin.querySelector('select').value,
+      options: [...skin.querySelectorAll('option')].map((o) => o.textContent).join() },
+    color: color && { label: color.querySelector('span').textContent, value: color.querySelector('select').value,
+      disabled: color.querySelector('select').disabled,
+      options: [...color.querySelectorAll('option')].map((o) => o.textContent).join() },
+    gloss: gloss && { checked: gloss.querySelector('input').checked, disabled: gloss.querySelector('input').disabled },
+    rimDisabled: rim?.querySelector('input')?.disabled ?? null,
+    // The design's and the colours' selects line up.
+    aligned: left(skin) > 0 && left(skin) === left(color),
+    overlay,
+  };
+})()`;
+
+async function checkParticleSkinRows(page, label) {
+  const set = (start, value) => page.evaluate(`(() => {
+    const card = document.querySelector('.hud__group--particles');
+    const row = '${start}' === 'Skin color'
+      ? card.querySelector(':scope > .hud__skin-sub > .hud__control--select')
+      : [...card.querySelectorAll('.hud__control--select')]
+        .find((item) => item.querySelector('span')?.textContent.startsWith('${start}'));
+    const select = row.querySelector('select');
+    select.value = '${value}';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const clickGloss = () => page.evaluate(`(() => {
+    document.querySelector('.hud__group--particles > .hud__skin-sub > .hud__toggle input').click();
+  })()`);
+  const probe = async () => {
+    await sleep(400);
+    return page.evaluate(PARTICLE_SKIN_PROBE);
+  };
+  // The card must show for the alignment to be measured. (On a phone the
+  // tab row can sit under the close button, so the tab is clicked in code.)
+  await page.evaluate(`document.querySelector('.hud__tab[data-tab="particles"]').click()`);
+  const plain = await probe();
+  check(`${label}: Particles Skin offers Plain and three marbles; its colours and Gloss sit under it, greyed while Plain`,
+    plain.skin?.value === 'off' && plain.skin.label === 'Skin'
+      && plain.skin.options === "Plain,Glass,Swirl,Cat's eye,Onionskin,Strobe" && plain.aligned
+      && plain.color?.value === 'tint' && plain.color.disabled && plain.color.label === ''
+      && plain.color.options === 'Palette colors,Marble colors'
+      && plain.gloss?.checked === true && plain.gloss.disabled
+      && plain.rimDisabled === false && plain.overlay === '',
+    JSON.stringify(plain));
+  await set('Skin', 'swirl');
+  const swirl = await probe();
+  await set('Skin color', 'own');
+  await clickGloss();
+  const own = await probe();
+  await set('Skin', 'glass');
+  const glassOwn = await probe();
+  check(`${label}: the menu's Skin, Skin color and Gloss draw the dots' marble (overlay); Rim % greys out`,
+    /^particle_skin=swirl:tint texels=\d+$/.test(swirl.overlay)
+      && !swirl.color.disabled && !swirl.gloss.disabled && swirl.rimDisabled === true
+      && /^particle_skin=swirl:own gloss=off texels=\d+$/.test(own.overlay) && own.gloss.checked === false
+      && glassOwn.color.value === 'tint' && glassOwn.color.disabled
+      && /^particle_skin=glass:tint gloss=off texels=\d+$/.test(glassOwn.overlay),
+    JSON.stringify({ swirl, own, glassOwn }));
+  // Back to today's look, so the saved work does not carry a marble into
+  // later checks.
+  await set('Skin color', 'tint');
+  await clickGloss();
+  await set('Skin', 'off');
+  const back = await probe();
+  check(`${label}: Particles Skin back to Plain removes the marble`,
+    back.overlay === '' && back.gloss.checked === true && back.color.value === 'tint', JSON.stringify(back));
+  await page.evaluate(`document.querySelector('.hud__tab[data-tab="spin"]').click()`);
+}
+
+// Evaluates to `Spin Lab`'s bar and overlay.
+const SPIN_LAB_PROBE = `(() => {
+  const bar = document.querySelector('.lab-bar');
+  const panel = document.querySelector('.lab-panel');
+  const field = (text) => [...document.querySelectorAll('.lab-bar .lab-field, .lab-panel .lab-field')]
+    .find((element) => element.querySelector('span')?.textContent === text);
+  const panelRect = panel?.getBoundingClientRect();
+  // Every control on the bar is at least 44 px high.
+  const targets = [...(bar?.querySelectorAll('button, select, input') ?? [])]
+    .map((element) => element.getBoundingClientRect().height);
+  const overlay = (document.querySelector('.lab-overlay')?.textContent ?? '').split('\\n');
+  const rect = bar?.getBoundingClientRect();
+  return {
+    input: field('Spin input')?.querySelector('select').value ?? null,
+    turnBy: field('Turn by')?.querySelector('select').value ?? null,
+    turnByDisabled: field('Turn by')?.querySelector('select').disabled ?? null,
+    dots: field('Dots')?.querySelector('select').value ?? null,
+    drive: field('Motor speed')?.querySelector('output').textContent ?? null,
+    driveScale: [...(field('Motor speed')?.querySelectorAll('.hud__scale span') ?? [])].map((mark) => mark.textContent).join(','),
+    torque: field('Torque')?.querySelector('output').textContent ?? null,
+    press: field('Press strength')?.querySelector('output').textContent ?? null,
+    pressDisabled: field('Press strength')?.classList.contains('is-disabled') ?? null,
+    pressLine: overlay.find((line) => line.startsWith('wall_press=')) ?? '',
+    buttons: [...(bar?.querySelectorAll('.lab-button') ?? [])]
+      .map((button) => button.textContent + (button.getAttribute('aria-pressed') === 'true' ? '+' : '')).join(','),
+    panelButtons: [...(panel?.querySelectorAll('.lab-button') ?? [])]
+      .map((button) => button.textContent + (button.getAttribute('aria-pressed') === 'true' ? '+' : '')).join(','),
+    barFields: [...(bar?.querySelectorAll('.lab-field') ?? [])].map((element) => element.querySelector('span')?.textContent).join(','),
+    groups: [...(panel?.querySelectorAll('h2') ?? [])].map((heading) => heading.textContent).join(','),
+    panelHidden: panel?.hidden ?? null,
+    // Every value text in the panel on one line, inside the panel.
+    panelValuesOneLine: [...(panel?.querySelectorAll('output') ?? [])].every((output) => {
+      const box = output.getBoundingClientRect();
+      return box.height < 26 && box.right <= (panelRect?.right ?? innerWidth) + 0.5;
+    }),
+    panelInside: panelRect && rect ? panelRect.top >= -0.5 && panelRect.left >= -0.5 && panelRect.right <= innerWidth + 0.5
+      && panelRect.bottom <= rect.top + 0.5 && panelRect.height > 100 : false,
+    smallestTarget: Math.min(...targets),
+    barHeight: rect?.height ?? 0,
+    ballLine: overlay.find((line) => line.startsWith('ball_radius=')) ?? '',
+    first: overlay[0],
+    build: overlay.some((line) => line.startsWith('build=')),
+    lines: overlay.filter((line) => /^(spin_input|turn_by|motor|spin_drive|torque|dots)=/.test(line)).join(' | '),
+    ballSpin: Number((overlay.find((line) => line.startsWith('ball_spin=')) ?? 'ball_spin=NaN').slice(10)),
+    spinSound: field('Spin sound')?.querySelector('select').value ?? null,
+    weight: field('Weight')?.querySelector('select').value ?? null,
+    marks: field('N')?.querySelector('output').textContent ?? null,
+    ratio: field('Pitch ratio')?.querySelector('output').textContent ?? null,
+    spinLine: overlay.find((line) => line.startsWith('spin_sound=')) ?? '',
+    barInside: rect ? rect.bottom <= innerHeight + 0.5 && rect.top > innerHeight / 2 : false,
+    scrollWidth: document.documentElement.scrollWidth,
+  };
+})()`;
+
+// `Spin Lab` (`spin-lab.html`): it starts with the URL's way, its bar sets
+// the way and the motor, and the overlay names them with the build line.
+// One error thrown inside the frame loop (by the overlay's own write, as the
+// iPad's WebAssembly trap was): the loop pauses, the overlay keeps its text
+// with the error under the build lines, and Reset brings the overlay back.
+const INJECT_FRAME_ERROR = `(() => {
+  const descriptor = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
+  let armed = true;
+  Object.defineProperty(Node.prototype, 'textContent', {
+    configurable: true,
+    get() { return descriptor.get.call(this); },
+    set(value) {
+      if (armed && this instanceof HTMLElement && (this.classList.contains('debug') || this.classList.contains('lab-overlay'))) {
+        armed = false;
+        throw new Error('smoke-injected frame error');
+      }
+      descriptor.set.call(this, value);
+    },
+  });
+})()`;
+
+async function runFrameLoopPause(page, url) {
+  const read = (selector) => page.evaluate(`document.querySelector('${selector}')?.textContent ?? ''`);
+  const pausedOk = (text, first) => {
+    const lines = text.split('\n');
+    const urlLine = lines.findIndex((line) => line.startsWith('url='));
+    return lines[0] === first && lines[1].startsWith('build=') && urlLine > 0
+      && lines[urlLine + 1].startsWith('frame_loop=paused t=')
+      && lines[urlLine + 2] === 'error=Error: smoke-injected frame error'
+      && (lines[urlLine + 3] ?? '').startsWith('at=');
+  };
+
+  await loadApp(page, `${url}?debug=1`, DESKTOP);
+  await page.evaluate(INJECT_FRAME_ERROR);
+  await sleep(300);
+  const paused = await read('.debug');
+  await sleep(300);
+  const still = await read('.debug');
+  check('main app: a frame-loop error shows on the overlay under the build lines',
+    pausedOk(paused, 'dotping_debug') && still === paused,
+    paused.split('\n').filter((line) => /^(frame_loop|error|at)=/.test(line)).join(' | '));
+  await page.evaluate(`[...document.querySelectorAll('.hud__button')].find((button) => button.textContent === 'Reset').click()`);
+  await sleep(400);
+  const after = await read('.debug');
+  check('main app: Reset clears the error and the overlay runs again',
+    !after.includes('frame_loop=paused') && after.split('\n')[1].startsWith('build='), after.split('\n')[0]);
+
+  await page.send('Page.navigate', { url: `${url}spin-lab.html` });
+  await waitFor('Spin Lab overlay', () => page.evaluate(`Boolean(document.querySelector('.lab-overlay')?.textContent)`));
+  await sleep(300);
+  await page.evaluate(INJECT_FRAME_ERROR);
+  await sleep(300);
+  const labPaused = await read('.lab-overlay');
+  check('Spin Lab: a frame-loop error shows on the overlay under the build lines',
+    pausedOk(labPaused, 'spin lab'),
+    labPaused.split('\n').filter((line) => /^(frame_loop|error|at)=/.test(line)).join(' | '));
+  await page.evaluate(`[...document.querySelectorAll('.lab-button')].find((button) => button.textContent === 'Reset').click()`);
+  await sleep(400);
+  const labAfter = await read('.lab-overlay');
+  check('Spin Lab: Reset restarts the loop', !labAfter.includes('frame_loop=paused') && labAfter.includes('fps='),
+    labAfter.split('\n')[0]);
+}
+
+// `SMOKE_SHOT_DIR=<folder>`: also save the Lab's screens as PNG, to look at.
+async function saveLabShot(page, name) {
+  const folder = process.env.SMOKE_SHOT_DIR;
+  if (!folder) {
+    return;
+  }
+  const { mkdirSync, writeFileSync } = await import('node:fs');
+  mkdirSync(folder, { recursive: true });
+  const shot = await page.send('Page.captureScreenshot', { format: 'png' });
+  writeFileSync(`${folder}/${name}.png`, Buffer.from(shot.data, 'base64'));
+}
+
+async function runSpinLab(page, url) {
+  for (const viewport of [DESKTOP, PHONE]) {
+    const label = viewport === DESKTOP ? 'Spin Lab desktop' : 'Spin Lab phone 360px';
+    await page.send('Emulation.setDeviceMetricsOverride', viewport);
+    await page.send('Page.navigate', { url: `${url}spin-lab.html?input=twist&turn=rub&dots=4` });
+    await waitFor('Spin Lab canvas and bar', () => page.evaluate(
+      `Boolean(document.querySelector('canvas') && document.querySelector('.lab-bar') && document.querySelector('.lab-overlay')?.textContent)`,
+    ));
+    await sleep(300);
+    const start = await page.evaluate(SPIN_LAB_PROBE);
+    await saveLabShot(page, `lab-${viewport === DESKTOP ? 'desktop' : 'phone'}-start`);
+    check(`${label}: starts with the URL's way and dots; the bar holds Motor, Motor speed, Weight, Reset, Settings at 44 px; overlay has the build line and the Ball`,
+      start.input === 'twist' && start.turnBy === 'rub' && start.turnByDisabled === false && start.dots === '4'
+        && start.drive === 'off · 0' && start.torque === '1.00x' && start.first === 'spin lab' && start.build
+        && start.lines === 'spin_input=twist | turn_by=rub | dots=4 swerve=on wall_friction=0.50'
+        && start.buttons === 'Motor,Reset,Settings' && start.barFields === 'Motor speed,Weight'
+        && start.panelHidden === true && start.groups === 'Hand,Ball,Field,Sound'
+        && start.panelButtons === 'Close,Swerve+,Wall friction+,Sound+'
+        && start.smallestTarget >= 44 && start.barHeight <= (viewport === DESKTOP ? 90 : 170)
+        && start.ballLine === 'ball_radius=120 weight=100 spin_damping=0'
+        && start.press === '1x' && start.pressDisabled === false && start.pressLine === 'wall_press=0.00 x1 grip=0.250'
+        && start.spinSound === 'whirr' && start.weight === '100'
+        && start.spinLine.startsWith('spin_sound=whirr N=120 f=0Hz wave=sawtooth+square ratio=1.250 mix=0.50'),
+      JSON.stringify(start));
+    await page.evaluate(`[...document.querySelectorAll('.lab-bar .lab-button')].find((button) => button.textContent === 'Settings').click()`);
+    await page.evaluate(`(() => {
+      const field = (text) => [...document.querySelectorAll('.lab-bar .lab-field, .lab-panel .lab-field')]
+        .find((element) => element.querySelector('span')?.textContent === text);
+      const input = field('Spin input').querySelector('select');
+      input.value = 'pivot';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      const drive = field('Motor speed').querySelector('input');
+      drive.value = '100';
+      drive.dispatchEvent(new Event('input', { bubbles: true }));
+      [...document.querySelectorAll('.lab-panel .lab-button')].find((button) => button.textContent === 'Wall friction').click();
+      [...document.querySelectorAll('.lab-bar .lab-button')].find((button) => button.textContent === 'Motor').click();
+    })()`);
+    await sleep(1500);
+    const changed = await page.evaluate(SPIN_LAB_PROBE);
+    await saveLabShot(page, `lab-${viewport === DESKTOP ? 'desktop' : 'phone'}-panel`);
+    check(`${label}: Settings opens the panel on the bar; Pivot greys Turn by; Motor on and Motor speed spin the Ball up under L 0 R; wall friction off; bar fits`,
+      changed.input === 'pivot' && changed.turnByDisabled === true && changed.drive === '1000 rpm' && changed.driveScale === 'L,0,R'
+        && changed.ballSpin > 15 && changed.buttons === 'Motor+,Reset,Settings+'
+        && changed.panelHidden === false && changed.panelInside && changed.panelValuesOneLine
+        && changed.panelButtons === 'Close,Swerve+,Wall friction,Sound+' && changed.pressDisabled === true
+        && changed.lines === 'spin_input=pivot | motor=on | spin_drive=104.72 | torque=1.00x | dots=4 swerve=on wall_friction=0.00'
+        && changed.barInside && changed.scrollWidth <= viewport.width,
+      JSON.stringify(changed));
+    // The spin sound: its pitch follows the spin (N marks per turn), `Tone`
+    // opens the tone row, and the bar still fits.
+    await page.evaluate(`(() => {
+      const field = (text) => [...document.querySelectorAll('.lab-panel .lab-field')]
+        .find((element) => element.querySelector('span')?.textContent === text);
+      const choice = field('Spin sound').querySelector('select');
+      choice.value = 'hum';
+      choice.dispatchEvent(new Event('change', { bubbles: true }));
+      const ratio = field('Pitch ratio').querySelector('input');
+      ratio.value = '258';
+      ratio.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('.lab-group:last-child .lab-field--wide:last-child output').scrollIntoView({ block: 'center' });
+    })()`);
+    // A real click on the page (the Mix value) unlocks the sound.
+    await click(page, '.lab-group:last-child .lab-field--wide:last-child output');
+    await sleep(600);
+    const sounding = await page.evaluate(SPIN_LAB_PROBE);
+    const audioLine = await page.evaluate(`(document.querySelector('.lab-overlay')?.textContent ?? '').split('\\n').find((line) => line.startsWith('sound=')) ?? ''`);
+    const level = Number((/ level=([\d.]+)/.exec(sounding.spinLine) ?? [])[1]);
+    const pitch = Number((/ f=(\d+)Hz/.exec(sounding.spinLine) ?? [])[1]);
+    const expected = (60 * sounding.ballSpin) / (2 * Math.PI);
+    check(`${label}: Spin sound Hum follows the spin (N 60), centred in stereo; Pitch ratio stops on 3/2; bar fits`,
+      sounding.spinSound === 'hum' && sounding.ratio === '1.50 · 5th' && sounding.panelValuesOneLine
+        && sounding.marks === '60 / turn'
+        && sounding.spinLine.startsWith('spin_sound=hum N=60 ') && sounding.spinLine.includes('ratio=1.500')
+        && Math.abs(pitch - expected) < 0.05 * expected
+        && (!audioLine.includes('audio=running') || level > 0.01)
+        // The Lab follows this device's \`Output\` (Stereo by default): the
+        // pivoting Ball stays in the middle.
+        && (!audioLine.includes('audio=running') || / pan=0\.00$/.test(sounding.spinLine))
+        && sounding.barInside && sounding.scrollWidth <= viewport.width,
+      JSON.stringify({ ...sounding, pitch, expected, audioLine, level }));
+    // The N slider off a named value: the choice reads Custom.
+    await page.evaluate(`(() => {
+      const field = [...document.querySelectorAll('.lab-panel .lab-field')]
+        .find((element) => element.querySelector('span')?.textContent === 'N');
+      const input = field.querySelector('input');
+      input.value = '100';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await sleep(200);
+    const custom = await page.evaluate(SPIN_LAB_PROBE);
+    const customMarks = Number.parseInt(custom.marks ?? '', 10);
+    check(`${label}: the N slider sets any N and the choice reads Custom`,
+      custom.spinSound === 'custom' && customMarks === 9 && custom.spinLine.startsWith('spin_sound=custom N=9 '),
+      JSON.stringify(custom));
+    // Size, Spin damping and Press strength in the panel reach the Ball and
+    // the overlay; Close folds the panel away.
+    await page.evaluate(`(() => {
+      const field = (text) => [...document.querySelectorAll('.lab-panel .lab-field')]
+        .find((element) => element.querySelector('span')?.textContent === text);
+      for (const [name, value] of [['Size', '60'], ['Spin damping', '0.5']]) {
+        const select = field(name).querySelector('select');
+        select.value = value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const press = field('Press strength').querySelector('input');
+      press.value = '6';
+      press.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('.lab-panel__head .lab-button').scrollIntoView({ block: 'center' });
+    })()`);
+    await click(page, '.lab-panel__head .lab-button');
+    await sleep(200);
+    const closed = await page.evaluate(SPIN_LAB_PROBE);
+    check(`${label}: Size, Spin damping and Press strength show on the overlay; Close folds the panel`,
+      closed.ballLine === 'ball_radius=60 weight=100 spin_damping=0.5' && closed.panelHidden === true
+        && closed.press === '3x' && closed.pressLine === 'wall_press=0.00 x3 grip=0.000'
+        && closed.buttons === 'Motor+,Reset,Settings',
+      JSON.stringify(closed));
+  }
+  // The wall press: by force by default; `?wallpress=accel` (the press of
+  // 2026-12-04) says so on the overlay.
+  const wallLines = {};
+  for (const search of ['', '?wallpress=accel', '?wallpress=off', '?press=2.5']) {
+    await page.send('Page.navigate', { url: `${url}spin-lab.html${search}` });
+    await waitFor('Spin Lab overlay', () => page.evaluate(`Boolean(document.querySelector('.lab-overlay')?.textContent)`));
+    await sleep(300);
+    wallLines[search || 'default'] = (await page.evaluate(`document.querySelector('.lab-overlay').textContent`))
+      .match(/wall_press=[^\n|]*/)?.[0]?.trim();
+  }
+  check('Spin Lab: the overlay names the wall press (default, accel, off, ?press=)',
+    wallLines.default === 'wall_press=0.00 x1 grip=0.250' && wallLines['?wallpress=accel'] === 'wall_press=0.00 x1 accel grip=0.250'
+      && wallLines['?wallpress=off'] === 'wall_press=off' && wallLines['?press=2.5'] === 'wall_press=0.00 x2.5 grip=0.250',
+    JSON.stringify(wallLines));
+}
+
 async function main() {
   const distIndex = path.join(workspaceRoot, 'dist', 'index.html');
   if (!existsSync(distIndex)) {
@@ -1314,7 +2257,9 @@ async function main() {
       pageErrors.push(params.exceptionDetails?.exception?.description ?? params.exceptionDetails?.text);
     });
     page.on('Runtime.consoleAPICalled', (params) => {
-      if (params.type === 'error') {
+      // The frame-loop pause check throws one error on purpose.
+      const text = params.args.map((arg) => arg.value ?? arg.description ?? '').join(' ');
+      if (params.type === 'error' && !text.includes('smoke-injected')) {
         pageErrors.push(params.args.map((arg) => arg.value ?? arg.description ?? '').join(' '));
       }
     });
@@ -1330,6 +2275,13 @@ async function main() {
     await runImportMerge(page, url);
     await runPresetStart(page, url);
     await runAutoBackup(page, url);
+    await runAudioOutput(page, url);
+    await runSpinSound(page, url);
+    await runGravityCore(page, url);
+    await runSpinCard(page, url);
+    await runSpinInput(page, url);
+    await runSpinLab(page, url);
+    await runFrameLoopPause(page, url);
 
     await loadApp(page, `${url}?debug=1`, DESKTOP);
     const debugText = await page.evaluate(`document.querySelector('.debug')?.textContent ?? ''`);
@@ -1351,6 +2303,40 @@ async function main() {
       perfText.includes('\nbench=B\n') && perfText.includes('\ndots=1000\n'),
       perfText.split('\n').find((line) => line.startsWith('bench=')) ?? 'no bench line');
     check('?dbg=perf: Perf Bench presets are offered', (await page.evaluate(benchGroupProbe)) === true);
+
+    // The dots' marble prototype (spec `Proposed: marble for the dots`): the
+    // overlay names design and colour way, and the bench draws with it.
+    const particleSkinLine = async (query) => {
+      await loadApp(page, `${url}?${query}`, DESKTOP);
+      return waitFor(`particle_skin for ${query}`, () => page.evaluate(`(() => {
+        const text = document.querySelector('.debug')?.textContent ?? '';
+        // Prefixed, since an empty answer (no line) would read as not ready.
+        return text.includes('build=')
+          ? 'lines:' + text.split('\\n').filter((line) => line.startsWith('particle_skin=')).join() : null;
+      })()`), 8000).then((lines) => lines.slice('lines:'.length)).catch(() => 'timeout');
+    };
+    const skinLines = {
+      swirl: await particleSkinLine('debug=1&fx=marbles&pskin=swirl'),
+      catseyeOwn: await particleSkinLine('debug=1&fx=marbles&pskin=catseye&pskincolor=own'),
+      star: await particleSkinLine('debug=1&fx=star&pskin=glass'),
+      benchL: await particleSkinLine('dbg=perf&bench=L&pskin=glass&pskincolor=own'),
+      strobeMarble: await particleSkinLine('debug=1&fx=marbles&pskin=strobe&pskincolor=marble'),
+      noGloss: await particleSkinLine('debug=1&fx=marbles&pskin=swirl&pgloss=off'),
+      off: await particleSkinLine('debug=1'),
+    };
+    // The pictures are painted at the size the dots are drawn, so the large
+    // dots of `fx=marbles` get more texels than bench L's small ones.
+    const texels = (line) => Number(/texels=(\d+)/.exec(line)?.[1] ?? 0);
+    check('?pskin=: the overlay names the dots\' marble, its colour way, gloss, painted size, and when the shape hides it',
+      /^particle_skin=swirl:tint texels=\d+$/.test(skinLines.swirl)
+        && /^particle_skin=catseye:own texels=\d+$/.test(skinLines.catseyeOwn)
+        && /^particle_skin=glass:tint texels=\d+ \(not drawn: star\)$/.test(skinLines.star)
+        && /^particle_skin=glass:tint texels=\d+$/.test(skinLines.benchL)
+        && /^particle_skin=strobe:own texels=\d+$/.test(skinLines.strobeMarble)
+        && /^particle_skin=swirl:tint gloss=off texels=\d+$/.test(skinLines.noGloss)
+        && texels(skinLines.swirl) > texels(skinLines.benchL)
+        && skinLines.off === '',
+      JSON.stringify(skinLines));
     check('no page exceptions or console errors', pageErrors.length === 0, pageErrors.slice(0, 3).join(' | '));
   } catch (error) {
     check('smoke run completed', false, error instanceof Error ? error.message : String(error));
