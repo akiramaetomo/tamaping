@@ -10,9 +10,12 @@
 // and drops the time it could not simulate: the scene moves a little slower
 // instead of stuttering. Each step is the same physics either way.
 
+import { FIXED_STEP_SECONDS } from '../sim/fixedStep';
+
+export { FIXED_STEP_SECONDS };
+
 export type StepPolicy = 'adaptive' | 'legacy';
 
-export const FIXED_STEP_SECONDS = 1 / 60;
 export const MAX_FRAME_SECONDS = 0.05;
 // Physics time per rendered frame before the adaptive policy runs fewer steps.
 export const PHYSICS_BUDGET_MS = 10;

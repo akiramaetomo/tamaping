@@ -15,7 +15,6 @@ import {
   CONTROL_GRAVITY_MAX_ACCEL,
   CONTROL_GRAVITY_STRENGTH,
   coreGravityAcceleration,
-  gravityAsVelocity,
   gravityCoreRadius,
   gravityShape,
 } from './gravityCore';
@@ -106,9 +105,6 @@ export type StepMetrics = {
   postStepMs: number;
   lengthUnit: number;
   colliderCount: number;
-  // Set when the step was split into shorter Rapier steps because dots pressed
-  // onto the Ball by Gravity slid fast round it (see GRAVITY_SWEEP_PER_STEP).
-  pieces?: number;
   // Engine that moved the particles this step: `js` (the TS engine) in
   // `Independent overlap` unless `?ov=rapier`, and during the spread into
   // `Physical collision`.
@@ -174,19 +170,6 @@ const PARTICLE_CONTAINMENT_EPSILON = 0.25;
 // A held Ball this close to where a wall stops it (px) touches that wall and
 // can be pressed on it (`notePress`).
 const WALL_PRESS_TOUCH = 2;
-// A Rapier dot pressed onto the Ball by Gravity and sliding round it gains
-// energy when one step carries it far round the Ball's curve (Rapier fixes a
-// contact's direction for the whole step): at 60 Hz, dots of the user's
-// spinner (Gravity 3.8) sped up and flew off; at 120 Hz they stayed. So the
-// step is split while such a dot would sweep more than this angle (rad) of
-// the Ball in one step, into at most `GRAVITY_MAX_PIECES` pieces. A piece
-// costs as much as the whole crowd, so dots x pieces stays within
-// `GRAVITY_PIECE_DOTS` (the same on every device: 10 dots get 8 pieces, 200
-// get 2, 400 and more none), and never past the physics time limit. See
-// docs/tech/spin-and-curve-in-2d.md.
-const GRAVITY_SWEEP_PER_STEP = Math.PI / 180;
-const GRAVITY_MAX_PIECES = 8;
-const GRAVITY_PIECE_DOTS = 400;
 // Rapier 0.14's default solver substeps per step.
 const RAPIER_SUBSTEPS = 4;
 // Impacts at or below this energy make no sound event, from either engine.
@@ -264,12 +247,6 @@ export class DotpingPhysicsWorld {
   private held: Array<{ id: number; state: BodyState }> = [];
   private stepCostMs = -1;
   private settleSteps = 0;
-  // Fastest turn rate (rad/s) round the Ball of a Rapier dot pressed onto it
-  // by Gravity, from the last Gravity pass; sets how many pieces a step is
-  // split into.
-  private gravitySweepRate = 0;
-  // Rapier time of one piece of the last step (ms).
-  private pieceCostMs = 0;
   private limitWait = 0;
   private flowWait = 0;
   private restState: 'flow-out' | 'at-limit' | 'field-full' = 'at-limit';
@@ -301,13 +278,6 @@ export class DotpingPhysicsWorld {
   private pressNx = 0;
   private pressY = 0;
   private pressNy = 0;
-  // Rapier dots carry a gravity force (cleared when gravity stops).
-  private gravityForces = false;
-  // Whether the Ball carries a reaction force from touching dots (`?gr=on`).
-  private ballReactionForce = false;
-  // Contacts of each collider that Rapier reported started and not yet
-  // stopped (from the collision events), by collider handle.
-  private readonly contactCounts = new Map<number, number>();
   private particleDiagnostics: ParticleDiagnostics = emptyParticleDiagnostics();
   private diagnosticsEnabled = false;
   private controlBallPresent = true;
@@ -421,12 +391,19 @@ export class DotpingPhysicsWorld {
     this.diagnosticsEnabled = enabled;
   }
 
-  updateSettings(settings: DotpingSettings) {
-    const preserved = this.captureState();
+  // `fresh`: build the scene anew instead of keeping it, as `reset` does,
+  // so nothing of the previous state carries over (a preset switch, spec
+  // `Proposed: a preset switch starts the work from its initial state`).
+  updateSettings(settings: DotpingSettings, fresh = false) {
+    const preserved = fresh ? undefined : this.captureState();
     const previous = this.settings;
     this.settings = { ...settings };
     this.syncHandMode();
 
+    if (fresh) {
+      this.rebuild();
+      return;
+    }
     if (needsWorldRebuild(previous, this.settings)) {
       this.rebuild(preserved);
       return;
@@ -609,9 +586,7 @@ export class DotpingPhysicsWorld {
 
   step(dt: number): { impacts: ImpactEvent[]; metrics: StepMetrics } {
     const preStartedAt = performance.now();
-    const pieces = this.overlap ? 1 : this.gravityPieces(dt);
-    const piece = dt / pieces;
-    this.world.timestep = piece;
+    this.world.timestep = dt;
     this.hand.track(this.handScene(), dt);
     this.driveControlBall(dt);
     const handScene = this.handScene();
@@ -623,13 +598,9 @@ export class DotpingPhysicsWorld {
     this.hand.applySpin(handScene, motorAtWall ? null : drive, dt, driveSeconds);
     this.applyWallPress(dt, motorAtWall && drive !== null ? { free: drive, time: driveSeconds } : null);
     this.applyVelocityCombi(dt);
-    this.applyControlGravity(piece);
+    this.applyControlGravity(dt);
     this.applyBallWeave(dt);
     this.applyBallSwerve(dt);
-    // A held Ball keeps the pointer's command through every piece.
-    const command = pieces > 1 && this.pointerActive && this.controlBallPresent
-      ? this.controlBall.linvel()
-      : null;
 
     const startedAt = performance.now();
     const overlap = this.overlap;
@@ -657,16 +628,6 @@ export class DotpingPhysicsWorld {
       }
     }
     this.world.step(this.eventQueue);
-    const pieceImpacts: ImpactEvent[] = [];
-    for (let k = 1; k < pieces; k += 1) {
-      pieceImpacts.push(...this.collectImpacts(false));
-      this.containControlBall();
-      if (command) {
-        this.controlBall.setLinvel(command, true);
-      }
-      this.applyControlGravity(piece);
-      this.world.step(this.eventQueue);
-    }
     if (ballEnd) {
       const damping = this.settings.controlBallLinearDamping;
       const rest = (1 + (dt * damping) / RAPIER_SUBSTEPS) / (1 + dt * damping);
@@ -681,10 +642,6 @@ export class DotpingPhysicsWorld {
     this.containControlBall();
     this.containParticles();
     const impacts = this.collectImpacts(ballEnd !== null);
-    impacts.push(...pieceImpacts);
-    if (pieces > 1) {
-      this.pieceCostMs = (endedAt - startedAt) / pieces;
-    }
     if (ballEnd) {
       for (const hit of ballEnd.wallHits) {
         overlapImpacts.push({
@@ -717,7 +674,6 @@ export class DotpingPhysicsWorld {
         postStepMs: performance.now() - endedAt,
         lengthUnit: this.settings.rapierLengthUnit,
         colliderCount: this.colliderCount,
-        ...(pieces > 1 ? { pieces } : {}),
         overlapEngine: overlap ? 'js' : 'rapier',
         ...(overlap ? { overlapBallContact: this.settings.overlapBallContact } : {}),
         ...(entry ? { physicalEntry: entry } : {}),
@@ -1119,7 +1075,6 @@ export class DotpingPhysicsWorld {
     this.eventQueue?.free();
     this.world?.free();
     this.world = new this.rapier.World({ x: 0, y: 0 });
-    this.contactCounts.clear();
     this.world.lengthUnit = this.settings.rapierLengthUnit;
     this.eventQueue = new this.rapier.EventQueue(true);
 
@@ -1738,68 +1693,38 @@ export class DotpingPhysicsWorld {
     const active = this.controlBallPresent &&
       this.settings.gravityMode !== 'none' &&
       this.settings.gravityStrength > 0;
-    // `?gc=full` only. Rapier dots: a dot that touches something takes Gravity as a force,
-    // which the solver adds inside the step, so a resting dot is not bounced
-    // off (added to the velocity before the step, the pull looks to the
-    // solver like an approach, and each bounce gains a little). A free dot
-    // takes it as a velocity change: a pull toward the centre applied once
-    // per step keeps the dot's rotation round the Ball exactly, whereas a
-    // force held over Rapier's substeps lags behind the moving dot and adds
-    // rotation. See docs/tech/spin-and-curve-in-2d.md.
-    // The fade and the core (and `full` with `?gapply=velocity`) give every
-    // dot the pull as a velocity change and cap its whole speed instead.
-    const shape = gravityShape(this.settings);
-    const asVelocity = gravityAsVelocity(this.settings);
-    const asForce = active && !asVelocity && !this.overlap;
-    if (this.gravityForces && !asForce) {
-      for (const particle of this.particles) {
-        particle.resetForces?.(true);
-      }
-      this.gravityForces = false;
-    }
-    // TS engine dots: the pull of this step, which their bounces leave out
-    // (see `ImpactParticles.pullX`). Kept at 0 with the fade (default) and
-    // with the core (unless `?gapply=force`).
-    const pull = active && !asVelocity ? this.overlap : null;
-    if (this.overlap && this.overlap !== pull) {
-      this.overlap.pullX.fill(0);
-      this.overlap.pullY.fill(0);
-    }
-    this.gravitySweepRate = 0;
-    if (this.ballReactionForce) {
-      this.controlBall.resetForces(true);
-      this.ballReactionForce = false;
-    }
     if (!active) {
       return;
     }
+    // Every dot takes the pull as a velocity change once per step, with the
+    // cap on its whole speed: a pull toward the centre applied once per step
+    // keeps a dot's rotation round the Ball exactly. Given as a velocity
+    // change, the pull meets a resting contact as a small collision every
+    // step; that is part of the fade's crowd sound. The force path that
+    // avoided it (`?gc=full`, `?gapply=force`) was removed on 2026-12-07
+    // (audit G2). See docs/tech/spin-and-curve-in-2d.md.
+    //
     // `Gravity reaction` (Mode card): every pull on a dot pulls the released Ball
     // back the other way (Newton's third law), so the pair's centre of mass
     // stays put. One-way, a dot resting on the Ball pushes it away for ever.
-    // The sums are the dots' gain of momentum: per second for the dots that
-    // take it as a force, per step for those that take it as a velocity.
+    // The sums are the dots' gain of momentum in this step.
     const reaction = this.settings.gravityReaction && !this.pointerActive;
     const dotMass = this.settings.particleMass;
-    let reactionForceX = 0;
-    let reactionForceY = 0;
     let reactionKickX = 0;
     let reactionKickY = 0;
 
     const directionSign = this.settings.gravityMode === 'antigravity' ? -1 : 1;
     const center = this.controlBall.translation();
-    const ballVelocity = asForce ? this.controlBall.linvel() : null;
-    let sweepRate = 0;
     const softening = Math.max(this.settings.controlBallRadius * 0.9, 1);
     const contactDistance = this.settings.controlBallRadius + this.settings.particleRadius;
     // `fade` (default): gravity fades to 0 over the last 4 dot radii, so a
     // touching dot does not press on the Ball and friction cannot turn it.
-    // `?gc=full` (trial) keeps it in full down to contact.
-    const fade = shape === 'fade';
     // `Gravity core` (Mode card): one formula for every dot, without the
     // softening, the cap or the fade. See `gravityCore.ts`.
-    const core = shape === 'core'
+    const core = gravityShape(this.settings) === 'core'
       ? gravityCoreRadius(this.settings.controlBallRadius, this.settings.gravityCoreRadius)
       : 0;
+    const fade = core === 0;
     const contactReliefDistance = this.settings.particleRadius * 4;
 
     for (let index = 0; index < this.particles.length; index += 1) {
@@ -1811,13 +1736,6 @@ export class DotpingPhysicsWorld {
       const distance = Math.hypot(dx, dy);
 
       if (distance <= 0.001) {
-        if (asForce) {
-          particle.resetForces(true);
-        }
-        if (pull) {
-          pull.pullX[index] = 0;
-          pull.pullY[index] = 0;
-        }
         continue;
       }
 
@@ -1832,38 +1750,10 @@ export class DotpingPhysicsWorld {
         ) * contactScale;
       const ax = (dx / distance) * acceleration * directionSign;
       const ay = (dy / distance) * acceleration * directionSign;
-      // The fade (default) keeps the first version's cap on the whole speed, which
-      // also braked motion across the pull; so does the core.
-      const next = asVelocity
-        ? limitVelocity({ x: velocity.x + ax * dt, y: velocity.y + ay * dt }, VELOCITY_COMBI_MAX_SPEED)
-        : pullWithinCap(velocity, ax, ay, dt, VELOCITY_COMBI_MAX_SPEED);
+      // The cap on the whole speed (the first version's) also brakes motion
+      // across the pull.
+      const next = limitVelocity({ x: velocity.x + ax * dt, y: velocity.y + ay * dt }, VELOCITY_COMBI_MAX_SPEED);
 
-      if (asForce) {
-        if (ballVelocity && surfaceGap < 1) {
-          // Turn rate round the Ball of a dot at its surface.
-          const across = ((velocity.x - ballVelocity.x) * dy - (velocity.y - ballVelocity.y) * dx) / distance;
-          sweepRate = Math.max(sweepRate, Math.abs(across) / distance);
-        }
-        particle.resetForces(false);
-        if (this.touchingSomething(index)) {
-          const scale = particle.mass() / Math.max(dt, 1e-6);
-          const forceX = (next.x - velocity.x) * scale;
-          const forceY = (next.y - velocity.y) * scale;
-          particle.addForce({ x: forceX, y: forceY }, true);
-          reactionForceX += forceX;
-          reactionForceY += forceY;
-        } else {
-          particle.setLinvel(next, true);
-          reactionKickX += (next.x - velocity.x) * dotMass;
-          reactionKickY += (next.y - velocity.y) * dotMass;
-        }
-        continue;
-      }
-
-      if (pull) {
-        pull.pullX[index] = next.x - velocity.x;
-        pull.pullY[index] = next.y - velocity.y;
-      }
       particle.setLinvel(next, true);
       reactionKickX += (next.x - velocity.x) * dotMass;
       reactionKickY += (next.y - velocity.y) * dotMass;
@@ -1876,16 +1766,12 @@ export class DotpingPhysicsWorld {
       // (`Many-Colored Fish`) its drift back.
       const ballMass = Math.max(this.settings.controlBallMass, 1e-6);
       const step = Math.max(dt, 1e-6);
-      const pullX = -(reactionForceX + reactionKickX / step) / ballMass;
-      const pullY = -(reactionForceY + reactionKickY / step) / ballMass;
+      const pullX = -(reactionKickX / step) / ballMass;
+      const pullY = -(reactionKickY / step) / ballMass;
       const ballVelocityNow = this.controlBall.linvel();
       const capped = pullWithinCap(ballVelocityNow, pullX, pullY, step, VELOCITY_COMBI_MAX_SPEED);
       const allowed = Math.hypot(capped.x - ballVelocityNow.x, capped.y - ballVelocityNow.y);
       const scale = Math.min(1, allowed / Math.max(Math.hypot(pullX, pullY) * step, 1e-9));
-      if (reactionForceX !== 0 || reactionForceY !== 0) {
-        this.controlBall.addForce({ x: -reactionForceX * scale, y: -reactionForceY * scale }, true);
-        this.ballReactionForce = true;
-      }
       if (reactionKickX !== 0 || reactionKickY !== 0) {
         this.controlBall.setLinvel({
           x: ballVelocityNow.x - (reactionKickX * scale) / ballMass,
@@ -1893,37 +1779,6 @@ export class DotpingPhysicsWorld {
         }, true);
       }
     }
-    this.gravityForces = asForce;
-    this.gravitySweepRate = sweepRate;
-  }
-
-  // How many pieces this step is split into (see GRAVITY_SWEEP_PER_STEP).
-  private gravityPieces(dt: number) {
-    const sweep = this.gravitySweepRate * dt;
-    if (sweep <= GRAVITY_SWEEP_PER_STEP) {
-      return 1;
-    }
-    let pieces = Math.min(
-      Math.ceil(sweep / GRAVITY_SWEEP_PER_STEP),
-      GRAVITY_MAX_PIECES,
-      Math.floor(GRAVITY_PIECE_DOTS / Math.max(this.particles.length, 1)),
-    );
-    if (pieces <= 1) {
-      return 1;
-    }
-    const limitMs = physicalTimeLimitMs(this.settings.physicalTargetFps);
-    const pieceMs = this.pieceCostMs > 0 ? this.pieceCostMs : Math.max(this.stepCostMs, 0);
-    if (pieceMs > 0) {
-      pieces = Math.min(pieces, Math.max(1, Math.floor(limitMs / pieceMs)));
-    }
-    return pieces;
-  }
-
-  // Whether Rapier reported a contact of this dot (with the Ball, a dot or a
-  // wall) that has not ended yet.
-  private touchingSomething(index: number) {
-    const collider = this.particleColliders[index];
-    return collider ? (this.contactCounts.get(collider.handle) ?? 0) > 0 : false;
   }
 
   // Only a released ball steers: the pointer sets the velocity while pressed.
@@ -1998,10 +1853,6 @@ export class DotpingPhysicsWorld {
     const impacts: ImpactEvent[] = [];
     this.eventQueue.drainCollisionEvents(
       (handleA: number, handleB: number, started: boolean) => {
-        // Open contacts per collider, for how Gravity is applied.
-        const change = started ? 1 : -1;
-        this.contactCounts.set(handleA, Math.max((this.contactCounts.get(handleA) ?? 0) + change, 0));
-        this.contactCounts.set(handleB, Math.max((this.contactCounts.get(handleB) ?? 0) + change, 0));
         if (!started) {
           return;
         }

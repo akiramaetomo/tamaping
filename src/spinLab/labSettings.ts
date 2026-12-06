@@ -11,6 +11,7 @@ import {
 } from '../sim/ballHand';
 import {
   DEFAULT_SETTINGS,
+  SETTING_RANGES,
   type AudioWaveform,
   type BallSkinChoice,
   type DotpingSettings,
@@ -75,9 +76,10 @@ export type LabChoice = {
   spinDamping: number;
 };
 
-// The Lab's `Motor speed` reaches 1000 rpm, as the main app's does since
-// 2026-12-05 (spec `Proposed: a shorter Motor speed scale up to 1000 rpm`).
-export const LAB_SPIN_DRIVE_MAX = (1000 * 2 * Math.PI) / 60;
+// The Lab's `Motor speed` reaches as far as the main app's (1000 rpm since
+// 2026-12-05, spec `Proposed: a shorter Motor speed scale up to 1000 rpm`):
+// the same range, read from the app's table.
+export const LAB_SPIN_DRIVE_MAX = SETTING_RANGES.ballSpinDrive[1];
 export const LAB_WEIGHTS = [10, 30, 100, 300, 1000] as const;
 export const LAB_RADII = [60, 120] as const;
 export const LAB_SPIN_DAMPINGS = [0, 0.1, 0.25, 0.5, 1] as const;
@@ -210,6 +212,58 @@ export function labSettings(choice: LabChoice): DotpingSettings {
     soundEnabled: choice.sound,
     debug: true,
   };
+}
+
+// Every setting in which the Lab may differ from the main app's spin scene
+// (`?fx=swerve`: the defaults with `SPIN_SCENE_SETTINGS`), and why. A test
+// fails when `labSettings` differs in a setting not named here, so a new
+// difference cannot stay silent (`AGENTS.md`, `Physics Changes`, `Lab and
+// app differ`). The overlay prints those that differ now (`labDifferenceLine`).
+export const LAB_DIFFERENCES = {
+  ballSpinByHand: 'the Lab gives the way to spin to the world itself',
+  particleCount: '`Dots` on the bar, a few',
+  particleRadius: 'large dots, to see them turn',
+  controlBallRadius: '`Size` (`?radius=`), 120 at the start',
+  ballSpinDamping: '`Spin damping` (`?spindamp=`), 0 at the start',
+  controlBallMass: '`Weight` (`?weight=`)',
+  ballSpinMotor: '`Motor` on the bar',
+  ballSpinDrive: '`Motor speed` on the bar',
+  ballSpinTorque: '`Torque` (`?torque=`)',
+  ballSwerve: '`Swerve` on the bar',
+  wallFriction: '`Wall friction` on the bar: 0.5 or 0',
+  wallPress: '`?wallpress=`',
+  wallPressStrength: '`Press strength` (`?press=`)',
+  ballSkin: '`?skin=`',
+  ballSkinSpinBlur: '`?spinblur=`',
+  soundEnabled: '`Sound` on the bar',
+  debug: 'the overlay is always shown',
+} as const satisfies Partial<Record<keyof DotpingSettings, string>>;
+
+// The main app's spin scene, as `Spin Lab` is compared with it.
+export function appSpinSceneSettings(): DotpingSettings {
+  return { ...DEFAULT_SETTINGS, ...SPIN_SCENE_SETTINGS };
+}
+
+// The settings in which this Lab choice differs from the app's spin scene,
+// in the order of `DotpingSettings`.
+export function labDifferences(choice: LabChoice): Array<{ key: keyof DotpingSettings; lab: unknown; app: unknown }> {
+  const lab = labSettings(choice);
+  const app = appSpinSceneSettings();
+  return (Object.keys(lab) as Array<keyof DotpingSettings>)
+    .filter((key) => JSON.stringify(lab[key]) !== JSON.stringify(app[key]))
+    .map((key) => ({ key, lab: lab[key], app: app[key] }));
+}
+
+// The overlay's line: `lab_vs_app particleCount=3/200 controlBallRadius=120/60 ...`
+// (Lab value / app value), leaving out `debug`.
+export function labDifferenceLine(choice: LabChoice): string {
+  const text = (value: unknown) => (typeof value === 'number'
+    ? String(Math.round(value * 1000) / 1000)
+    : String(value));
+  const parts = labDifferences(choice)
+    .filter(({ key }) => key !== 'debug')
+    .map(({ key, lab, app }) => `${key}=${text(lab)}/${text(app)}`);
+  return `lab_vs_app ${parts.length > 0 ? parts.join(' ') : 'none'}`;
 }
 
 // The overlay's line for a held Ball pressed on a wall, as in the main app

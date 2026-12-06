@@ -140,8 +140,8 @@ test('a fast Ball stops at a heavy particle instead of rebounding short of it', 
 
 test('a Ball reaching a fixed particle within the step stops at its surface', () => {
   // 900 px/s is 15 px per step, less than the Ball's radius: no CCD case.
-  // `surface` meets the particle at the impact; `sink` (the old contact,
-  // `?bc=sink`) lets the Ball move 10 px into it.
+  // `surface` meets the particle at the impact (the 0.3.0 contact `sink`,
+  // removed on 2026-12-07, let the Ball move 10 px into it).
   const run = (ballContact) => {
     const store = new OverlapParticles(1);
     store.set(0, 1000, 1000, 0, 0);
@@ -156,15 +156,14 @@ test('a Ball reaching a fixed particle within the step stops at its surface', ()
   const surface = run('surface');
   assert.ok(Math.abs(surface) < 0.5, `surface gap ${surface} px`);
   assert.equal(run(undefined), surface);
-  const sink = run('sink');
-  assert.ok(Math.abs(sink + 10) < 0.5, `sink gap ${sink} px`);
 });
 
 test('a dragged Ball pressed into a fixed dot rests at its surface', () => {
   // U43 `Spiral metalphone` with Ball Size 20: the pointer held 20 px past a
   // dot that does not give way (mass 100, damping 83) against a Ball of mass
-  // 0.1. The old contact sank in and floated off, 6 steps a cycle.
-  const results = ['surface', 'sink'].map((overlapBallContact) => {
+  // 0.1. The old contact (`sink`, removed 2026-12-07) sank in and floated
+  // off, 6 steps a cycle.
+  const results = ['surface'].map((overlapBallContact) => {
     const w = new DotpingPhysicsWorld(RAPIER, 400, 400, {
       ...DEFAULT_SETTINGS,
       collisionMode: 'independence-overlapping',
@@ -197,11 +196,9 @@ test('a dragged Ball pressed into a fixed dot rests at its surface', () => {
     }
     return { maxGap, minGap, sounds };
   });
-  const [surface, sink] = results;
+  const [surface] = results;
   assert.ok(surface.maxGap < 1 && surface.minGap > -1, JSON.stringify(results));
   assert.equal(surface.sounds, 1, JSON.stringify(results));
-  // The comparison switch still shows the old behaviour.
-  assert.ok(sink.maxGap - sink.minGap > 5, JSON.stringify(results));
 });
 
 test('a particle skimming past the Ball is not hit', () => {
@@ -296,7 +293,7 @@ test('the trial engine matches Rapier for a wall rebound', () => {
 });
 
 test('an off-center hit with friction matches Rapier in speed and spin', () => {
-  const configs = [['rapier', 'sink'], ['js', 'sink'], ['js', 'surface']];
+  const configs = [['rapier', 'impact'], ['js', 'surface']];
   const results = configs.map(([engine, overlapBallContact]) => {
     const w = new DotpingPhysicsWorld(RAPIER, 4000, 4000, {
       ...DEFAULT_SETTINGS,
@@ -325,14 +322,15 @@ test('an off-center hit with friction matches Rapier in speed and spin', () => {
   });
   // Rapier's soft solver overshoots rolling a little; the trial engine stops
   // at it exactly. Measured 2026-11-19: speed within 26 px/s of 430, spin
-  // within 5%, Ball spin within 25%. That is the old contact (`sink`), which
-  // lets the Ball move into the particle as Rapier does. `surface` meets the
-  // particle at the impact, so the contact normal differs a little:
-  // measured 2026-11-22, speed within 25 px/s, spin 10.6% lower.
+  // within 5%, Ball spin within 25%, with the old contact (`sink`, removed
+  // 2026-12-07), which let the Ball move into the particle as Rapier does.
+  // `surface` meets the particle at the impact, so the contact normal
+  // differs a little: measured 2026-11-22, speed within 25 px/s, spin 10.6%
+  // lower. (With `?ov=rapier` the Ball contact setting is not used.)
   const [rapier, ...trials] = results;
   const near = (a, b, tolerance) => Math.abs(a - b) <= tolerance;
-  trials.forEach((js, index) => {
-    const spinTolerance = index === 0 ? 0.1 : 0.15;
+  trials.forEach((js) => {
+    const spinTolerance = 0.15;
     assert.ok(near(rapier.vx, js.vx, 40) && near(rapier.vy, js.vy, 40), JSON.stringify(results));
     assert.ok(near(rapier.spin, js.spin, Math.abs(rapier.spin) * spinTolerance), JSON.stringify(results));
     assert.ok(Math.sign(rapier.ballSpin) === Math.sign(js.ballSpin), JSON.stringify(results));

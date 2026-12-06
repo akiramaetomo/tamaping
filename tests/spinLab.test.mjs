@@ -12,6 +12,9 @@ import {
   labSettings,
   wallPressLine,
   labBallLine,
+  LAB_DIFFERENCES,
+  labDifferences,
+  labDifferenceLine,
 } from '../.test-build/spinLab/labSettings.js';
 import { SPIN_SCENE_SETTINGS } from '../.test-build/app/urlSettings.js';
 import { DotpingPhysicsWorld } from '../.test-build/sim/physicsWorld.js';
@@ -163,4 +166,30 @@ test('the Lab shows its Ball: Size and Spin damping from the bar or the URL, on 
   const bad = labChoiceFromUrl('?radius=90&spindamp=0.3');
   assert.equal(bad.radius, 120);
   assert.equal(bad.spinDamping, 0);
+});
+
+// Every difference from the main app's spin scene is named in
+// `LAB_DIFFERENCES` (audit G3, 2026-12-07): a new one cannot stay silent.
+test("Spin Lab differs from the app's spin scene only in the listed settings", () => {
+  const choices = [
+    DEFAULT_LAB_CHOICE,
+    labChoiceFromUrl('?weight=1000&torque=10&radius=60&spindamp=1&press=10&wallpress=accel&skin=strobe&spinblur=off&dots=0'),
+    labChoiceFromUrl('?weight=10&torque=0.1&wallpress=off&skin=swirl&dots=5'),
+    { ...DEFAULT_LAB_CHOICE, motor: true, drive: 999, swerve: false, wallFriction: false, sound: false },
+  ];
+  for (const choice of choices) {
+    for (const { key, lab, app } of labDifferences(choice)) {
+      assert.ok(key in LAB_DIFFERENCES, `${key}: Lab ${lab}, app ${app}; add it to LAB_DIFFERENCES with its reason`);
+    }
+  }
+  // The differences at the start, as the overlay names them.
+  assert.deepEqual(labDifferences(DEFAULT_LAB_CHOICE).map(({ key }) => key).sort(), [
+    'ballSpinByHand', 'ballSpinDamping', 'controlBallRadius', 'debug',
+    'particleCount', 'particleRadius', 'wallFriction',
+  ].sort());
+  const line = labDifferenceLine(DEFAULT_LAB_CHOICE);
+  assert.match(line, /^lab_vs_app /);
+  assert.match(line, / controlBallRadius=120\/60/);
+  assert.match(line, / ballSpinDamping=0\/0\.5/);
+  assert.doesNotMatch(line, /debug=/);
 });

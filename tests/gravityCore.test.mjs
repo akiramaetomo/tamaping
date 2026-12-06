@@ -13,7 +13,6 @@ import {
   GRAVITY_CORE_RADIUS_DEFAULT,
   GRAVITY_CORE_STABLE_RADIUS,
   coreGravityAcceleration,
-  gravityAsVelocity,
   gravityCoreRadius,
   gravityShape,
 } from '../.test-build/sim/gravityCore.js';
@@ -44,22 +43,22 @@ test('Gravity core is off by default and in presets that lack it; the URL trials
   assert.equal(normalizePresetSettings({ gravityCore: 'on' }).gravityCore, false);
   // `?gc=core` and `?gcore=` no longer exist: the card does what they did.
   const url = settingsFromUrl(DEFAULT_SETTINGS, '?gc=core&gcore=200');
-  assert.equal(url.gravityContact, 'auto');
   assert.equal(url.gravityCore, false);
   assert.equal(url.gravityCoreRadius, 94);
 });
 
-test('the shape and application in use', () => {
-  const base = { gravityContact: 'auto', gravityCore: false, gravityApply: 'auto' };
-  assert.equal(gravityShape(base), 'fade');
-  assert.equal(gravityShape({ ...base, gravityCore: true }), 'core');
-  assert.equal(gravityShape({ ...base, gravityCore: true, gravityContact: 'full' }), 'full');
-  assert.equal(gravityAsVelocity(base), true);
-  assert.equal(gravityAsVelocity({ ...base, gravityApply: 'force' }), true);
-  assert.equal(gravityAsVelocity({ ...base, gravityCore: true }), true);
-  assert.equal(gravityAsVelocity({ ...base, gravityCore: true, gravityApply: 'force' }), false);
-  assert.equal(gravityAsVelocity({ ...base, gravityContact: 'full' }), false);
-  assert.equal(gravityAsVelocity({ ...base, gravityContact: 'full', gravityApply: 'velocity' }), true);
+test('the shape in use comes from the Mode card only', () => {
+  assert.equal(gravityShape({ gravityCore: false }), 'fade');
+  assert.equal(gravityShape({ gravityCore: true }), 'core');
+});
+
+// `?gc=full` (Gravity in full down to contact) and `?gapply=` (the pull as a
+// force for touching dots) were comparison trials; removed on 2026-12-07
+// (structure audit G2). Their URLs now change nothing.
+test('?gc=full and ?gapply= are gone: the URL leaves the settings as they were', () => {
+  for (const query of ['?gc=full', '?gapply=force', '?gc=full&gapply=velocity', '?gravityContact=full&gravityApply=force']) {
+    assert.deepEqual(settingsFromUrl(DEFAULT_SETTINGS, query), settingsFromUrl(DEFAULT_SETTINGS, ''), query);
+  }
 });
 
 test('the core law: exact inverse square outside, a spring inside, 0 at the centre', () => {
@@ -162,33 +161,14 @@ function restingDot(over = {}) {
   return world;
 }
 
-for (const gravityApply of ['auto', 'force']) {
-  test(`with the core, a spinning Ball turns a dot resting on it (?gapply=${gravityApply})`, () => {
-    const world = restingDot({ gravityApply });
-    for (let i = 0; i < 60; i += 1) {
-      world.controlBall.setAngvel(6, true);
-      world.step(DT);
-    }
-    assert.ok(world.particles[0].angvel() < -1, `${world.particles[0].angvel()}`);
-  });
-}
-
-for (const collisionMode of ['collision-physical', 'independence-overlapping']) {
-  test(`with the core given as a force, a dot resting on the Ball stays still and silent (${collisionMode})`, () => {
-    const world = restingDot({ collisionMode, gravityApply: 'force', gravityStrength: 2.5, contactRestitution: 0.87 });
-    // A lively dot (restitution 0.87) bounces for about a second before it
-    // settles, under full as under the core.
-    for (let i = 0; i < 120; i += 1) {
-      world.step(DT);
-    }
-    let hits = 0;
-    for (let i = 0; i < 60; i += 1) {
-      const { impacts } = world.step(DT);
-      hits += impacts.filter((impact) => impact.kind === 'ball-particle').length;
-    }
-    assert.equal(hits, 0);
-  });
-}
+test('with the core, a spinning Ball turns a dot resting on it', () => {
+  const world = restingDot({});
+  for (let i = 0; i < 60; i += 1) {
+    world.controlBall.setAngvel(6, true);
+    world.step(DT);
+  }
+  assert.ok(world.particles[0].angvel() < -1, `${world.particles[0].angvel()}`);
+});
 
 test('the overlay names the Gravity core and its radius', async () => {
   const { createPhysicsDebugLines } = await import('../.test-build/app/debugPanel.js');
@@ -210,21 +190,6 @@ test('the overlay names the Gravity core and its radius', async () => {
   assert.ok(lines('core').includes('gravity_contact=core'));
   assert.ok(lines('core').includes('gravity_core=94'));
   assert.ok(!lines('fade').some((line) => line.startsWith('gravity_co')));
-  assert.ok(lines('full').includes('gravity_contact=full'));
-  assert.ok(!lines('full').some((line) => line.startsWith('gravity_core')));
-});
-
-// How the pull is given: the core, like the fade, gives a velocity change
-// for every dot with a cap on the whole speed (`auto`); `?gapply=force`
-// gives touching dots a force instead, and `?gapply=velocity` gives `full`
-// the velocity change. Spec: `Proposed Gravity Core`, `Measured: shape,
-// application and cap swapped one at a time`.
-
-test('?gapply= is read from the URL; auto is the default', () => {
-  assert.equal(DEFAULT_SETTINGS.gravityApply, 'auto');
-  assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?gc=full&gapply=velocity').gravityApply, 'velocity');
-  assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?gapply=force').gravityApply, 'force');
-  assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?gapply=push').gravityApply, 'auto');
 });
 
 function seeded(seed) {
@@ -277,16 +242,17 @@ function crowdHits(world) {
   return hits;
 }
 
-test('a crowd packed by the core jitters and sounds as with the fade; given as a force it rests', () => {
+// The pull is a velocity change for every dot, so a crowd packed on the Ball
+// meets it as a small collision every step and sounds (the force path that
+// let it rest silently, `?gapply=force`, was removed on 2026-12-07).
+test('a crowd packed by the core jitters and sounds as with the fade', () => {
   const fade = crowdHits(packedCrowd({}));
-  const coreForce = crowdHits(packedCrowd({ gravityCore: true, gravityApply: 'force' }));
   const coreVelocity = crowdHits(packedCrowd({ gravityCore: true }));
-  assert.ok(coreForce < 20, `the core as a force rests silently: ${coreForce}`);
   assert.ok(coreVelocity > 200, `given as a velocity, it sounds: ${coreVelocity}`);
   assert.ok(fade > 200, `as the default does: ${fade}`);
 });
 
-test('?gapply= leaves the fade unchanged; a stored Core radius does nothing while the core is off', () => {
+test('a stored Core radius does nothing while the core is off', () => {
   const positions = (over) => {
     const world = packedCrowd({ ...over });
     for (let i = 0; i < 90; i += 1) {
@@ -294,34 +260,5 @@ test('?gapply= leaves the fade unchanged; a stored Core radius does nothing whil
     }
     return world.particles.map((particle) => particle.translation());
   };
-  assert.deepEqual(positions({ gravityApply: 'velocity' }), positions({}));
-  assert.deepEqual(positions({ gravityApply: 'force' }), positions({}));
   assert.deepEqual(positions({ gravityCoreRadius: 200 }), positions({}));
-});
-
-test('the overlay names ?gapply= only where it changes something', async () => {
-  const { createPhysicsDebugLines } = await import('../.test-build/app/debugPanel.js');
-  const lines = (gravityContact, gravityApply) => createPhysicsDebugLines({
-    profile: 'physics',
-    deltaSeconds: 1 / 60,
-    collisionMode: 'collision-physical',
-    gravityMode: 'gravity',
-    gravityContact,
-    gravityCore: 200,
-    gravityApply,
-    particleCount: 1,
-    particleDiagnostics: {
-      total: 1, visible: 1, outOfBounds: 0, nonFinite: 0, maxSpeed: 0, maxOutOfBoundsDistance: 0, recoveredLastStep: 0,
-    },
-    fixedStepsLastFrame: 1,
-    averageStepMs: 0,
-    lastStepMetrics: { durationMs: 0, lengthUnit: 10, colliderCount: 5 },
-  });
-  assert.ok(lines('full', 'velocity').includes('gravity_apply=velocity'));
-  assert.ok(lines('core', 'force').includes('gravity_apply=force'));
-  assert.ok(!lines('core', 'auto').some((line) => line.startsWith('gravity_apply')));
-  assert.ok(!lines('core', 'velocity').some((line) => line.startsWith('gravity_apply')));
-  assert.ok(!lines('full', 'auto').some((line) => line.startsWith('gravity_apply')));
-  assert.ok(!lines('fade', 'velocity').some((line) => line.startsWith('gravity_apply')));
-  assert.ok(!lines('fade', 'force').some((line) => line.startsWith('gravity_apply')));
 });

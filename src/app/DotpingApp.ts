@@ -1,5 +1,6 @@
 import { AudioEngine } from '../audio/audioEngine';
 import { spinSoundDebugLines, spinSoundTuning } from '../audio/spinSound';
+import { presetSwitchDebugLines, presetSwitchFromParams, presetSwitchRebuilds } from './presetSwitch';
 import {
   DEFAULT_AUDIO_OUTPUT,
   loadAudioOutput,
@@ -201,6 +202,9 @@ export class DotpingApp {
   private readonly stepClock = new FixedStepClock(
     stepPolicyFromParams(new URLSearchParams(window.location.search)),
   );
+  // A preset switch builds the scene anew; `?presetswitch=keep` keeps the
+  // scene as it is (the behaviour before 2026-12-07).
+  private readonly presetSwitch = presetSwitchFromParams(new URLSearchParams(window.location.search));
   private frameHandle = 0;
   private fixedStepsLastFrame = 0;
   private averageStepMs = 0;
@@ -641,14 +645,19 @@ export class DotpingApp {
   // `applyStart` is off only for perf benches, which keep the plain fresh
   // build so every run is measured from the same kind of layout.
   private resetScene(applyStart = true) {
-    const physics = this.requirePhysics();
-    physics.reset();
-    this.pointers?.releaseAll(physics);
+    this.requirePhysics().reset();
+    this.afterFreshBuild(applyStart);
+    this.setPresetStatus('Scene reset');
+  }
+
+  // What follows a fresh build of the scene (`Reset`, a preset switch):
+  // every finger is let go, the start is applied, the frame loop restarts.
+  private afterFreshBuild(applyStart: boolean) {
+    this.pointers?.releaseAll(this.requirePhysics());
     if (applyStart) {
       this.applyPresetStart();
     }
     this.restartFrameLoop();
-    this.setPresetStatus('Scene reset');
   }
 
   private buildUi() {
@@ -1262,6 +1271,8 @@ export class DotpingApp {
     patch: Partial<DotpingSettings>,
     rebuild = true,
     markPresetCustom = true,
+    // Build the physics scene anew rather than keep it (a preset switch).
+    fresh = false,
   ) {
     this.settings = { ...this.settings, ...patch };
     this.audio.setEnabled(this.settings.soundEnabled);
@@ -1272,7 +1283,7 @@ export class DotpingApp {
     }
 
     if (rebuild) {
-      this.requirePhysics().updateSettings(this.settings);
+      this.requirePhysics().updateSettings(this.settings, fresh);
     }
     this.syncParticleLoadValue();
     if (this.renderer) {
@@ -1697,8 +1708,13 @@ export class DotpingApp {
 
     this.designViewport = designViewportForPresetValue(value, this.userPresets);
     this.applyViewScale();
-    this.applyPreset(preset, value, presetStartForValue(value, this.userPresets));
     const bench = benchPresetForValue(value);
+    this.applyPreset(
+      preset,
+      value,
+      presetStartForValue(value, this.userPresets),
+      presetSwitchRebuilds(this.presetSwitch, Boolean(bench)),
+    );
     if (bench) {
       // A fresh scene, so every run starts from the same kind of layout. A
       // bench with its own formation (H's spiral) lays it out again.
@@ -1712,12 +1728,15 @@ export class DotpingApp {
     preset: PresetSettings,
     selectedValue: string,
     start: PresetStart | null = null,
+    // Build the scene anew (spec `Proposed: a preset switch starts the work
+    // from its initial state`); otherwise only the start is applied.
+    fresh = false,
   ) {
     const { pinnedGroup, myPanelItems, snapshots, snapPinned, ...settings } = preset;
     this.snapshots = snapshots ? [...snapshots] : emptySnapshotSlots();
     this.snapPinned = snapPinned === true;
     this.snapshotMode = 'off';
-    this.updateSettings(settings, true, false);
+    this.updateSettings(settings, true, false, fresh);
     this.showPresetMyPanel(myPanelItems);
     if (Object.prototype.hasOwnProperty.call(preset, 'pinnedGroup')) {
       this.setPinnedGroup(pinnedGroup ?? null, false);
@@ -1728,7 +1747,11 @@ export class DotpingApp {
     this.activePresetSnapshot = this.currentPresetSettings();
     this.syncPresetSelectSelection();
     this.setPresetStart(start ?? DEFAULT_PRESET_START);
-    this.applyPresetStart();
+    if (fresh) {
+      this.afterFreshBuild(true);
+    } else {
+      this.applyPresetStart();
+    }
     this.applyPinnedSettingsPlacement();
     this.setPresetStatus('Applied');
   }
@@ -1971,7 +1994,9 @@ export class DotpingApp {
   // secure context and URL switches are on screen (a stale dev server once
   // served a removed Rapier, and plain http slows the iPad). Then the Ball's
   // skin (`?skin=`, `?spinblur=`) and the dots' (`?pskin=`, `?pskincolor=`)
-  // while one is on, since they change what is seen, and the spin sound while it is on, since it changes what is heard.
+  // while one is on, since they change what is seen, the old preset switch
+  // (`?presetswitch=keep`) while used, and the spin sound while it is on,
+  // since it changes what is heard.
   private withBuildLine(lines: string[]) {
     const version = (this.rapier as { version?: () => string }).version?.() ?? '';
     const skin = this.renderer?.ballSkinLabel;
@@ -1981,6 +2006,7 @@ export class DotpingApp {
       ...buildInfoLines(currentBuildInfo(), version, window.location.search, window.isSecureContext),
       ...(skin ? [`ball_skin=${skin}`] : []),
       ...(particleSkin ? [`particle_skin=${particleSkin}`] : []),
+      ...presetSwitchDebugLines(this.presetSwitch),
       ...spinSoundDebugLines(
         spinSoundTuning(this.settings),
         this.physics?.overlayBallSpin ?? 0,
@@ -2034,7 +2060,6 @@ export class DotpingApp {
       gravityMode: this.settings.gravityMode,
       gravityContact: gravityShape(this.settings),
       gravityCore: gravityCoreRadius(this.settings.controlBallRadius, this.settings.gravityCoreRadius),
-      gravityApply: this.settings.gravityApply,
       gravityReaction: this.settings.gravityReaction,
       spin: this.spinDebug(),
       particleCount: physics.particleCount,
@@ -2092,7 +2117,6 @@ export class DotpingApp {
       gravityMode: this.settings.gravityMode,
       gravityContact: gravityShape(this.settings),
       gravityCore: gravityCoreRadius(this.settings.controlBallRadius, this.settings.gravityCoreRadius),
-      gravityApply: this.settings.gravityApply,
       gravityReaction: this.settings.gravityReaction,
       spin: this.spinDebug(),
       particleCount: physics.particleCount,

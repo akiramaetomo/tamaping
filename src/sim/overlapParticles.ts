@@ -49,12 +49,12 @@ export type OverlapParams = {
   // `Spin damping` of the particles; optional for callers that predate it.
   angularDamping?: number;
   // `surface`: a Ball that reaches a particle within the step stops at it
-  // (when not given; the app's default is `impact`). `sink`: only a Ball that moves further than its own radius
-  // does; a slower one moves into the particle and is pushed out over the
-  // next steps (before 2026-11-22, `?bc=sink`). `impact`: the Ball goes from
-  // impact to impact within the step (the app's default, see
-  // `ballImpacts.ts`). Optional for callers that predate it.
-  ballContact?: 'surface' | 'sink' | 'impact';
+  // (when not given; the app's default is `impact`). `impact`: the Ball goes
+  // from impact to impact within the step (the app's default, see
+  // `ballImpacts.ts`). Optional for callers that predate it. The old
+  // `sink` (the Ball moved into a particle and was pushed out over the next
+  // steps, `?bc=sink`) was removed on 2026-12-07.
+  ballContact?: 'surface' | 'impact';
 };
 
 export type OverlapImpact = {
@@ -87,10 +87,6 @@ export class OverlapParticles {
   // Relative speed before that push. Rapier reports a contact the step
   // before it resolves it, so its event energy is the approach speed.
   readonly ballHitEnergy: Float64Array;
-  // Velocity that Ball Gravity added this step; a bounce leaves it out (see
-  // `ImpactParticles`). Written by the caller before the step, 0 otherwise.
-  readonly pullX: Float64Array;
-  readonly pullY: Float64Array;
   private readonly impactWalk: BallImpactWalk;
   // Contact scratch, reused every step.
   private contactIndex = new Int32Array(64);
@@ -118,8 +114,6 @@ export class OverlapParticles {
     this.wallTouch = new Uint8Array(count);
     this.ballPushed = new Uint8Array(count);
     this.ballHitEnergy = new Float64Array(count);
-    this.pullX = new Float64Array(count);
-    this.pullY = new Float64Array(count);
     this.impactWalk = new BallImpactWalk(this);
   }
 
@@ -480,22 +474,7 @@ export class OverlapParticles {
         // pointer in one step; with the pointer past a fixed particle it
         // would otherwise move almost all the way into it and be pushed out
         // over several steps, jumping and floating (U43).
-        // `sink`: like Rapier 0.14, whose predictive contacts reach only
-        // 0.002 px here, a pair that will overlap at the end of the step is
-        // left alone and resolved on the next step; the Ball sinks into a
-        // crowd. Only a pass that would skip the particle or pass it (a fast
-        // Ball, Rapier's CCD case: a step longer than the Ball's radius) is
-        // caught.
-        const ex = px + mx;
-        const ey = py + my;
         const a = mx * mx + my * my;
-        if (
-          params.ballContact === 'sink' &&
-          ex * ex + ey * ey < sumR * sumR &&
-          a <= ball.radius * ball.radius
-        ) {
-          continue;
-        }
         const b = px * mx + py * my;
         if (a <= 1e-12 || b >= 0) {
           continue;
@@ -519,11 +498,10 @@ export class OverlapParticles {
       const wx = this.vx[index] - ball.vx;
       const wy = this.vy[index] - ball.vy;
       const vn = wx * nx + wy * ny;
-      const bounceVn = vn - (this.pullX[index] * nx + this.pullY[index] * ny);
       let target: number;
       let toi = 0;
-      if (bounceVn < -OVERLAP_RESTING_SPEED) {
-        target = -e * bounceVn;
+      if (vn < -OVERLAP_RESTING_SPEED) {
+        target = -e * vn;
         // A bounce part way through the step: the particle first travels to
         // the contact point (corrected after solving).
         toi = gap > 0 && vn < 0 ? Math.min(gap / (-vn * dt), 1) : 0;

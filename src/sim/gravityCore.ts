@@ -33,32 +33,11 @@ export function coreGravityAcceleration(distance: number, core: number, strength
   return (CONTROL_GRAVITY_STRENGTH * strength * distance) / (s * s * s);
 }
 
-export type GravityShape = 'fade' | 'core' | 'full';
+export type GravityShape = 'fade' | 'core';
 
-// The shape in use: the trial `?gc=full` wins; otherwise the Mode card's
-// `Gravity core` chooses between the core and the fade (default).
-export function gravityShape(
-  settings: Pick<DotpingSettings, 'gravityContact' | 'gravityCore'>,
-): GravityShape {
-  if (settings.gravityContact === 'full') {
-    return 'full';
-  }
+// The shape in use: the Mode card's `Gravity core` chooses between the core
+// and the fade (default). The trial `?gc=full` (Gravity in full down to
+// contact) and `?gapply=` (the pull as a force) were removed on 2026-12-07.
+export function gravityShape(settings: Pick<DotpingSettings, 'gravityCore'>): GravityShape {
   return settings.gravityCore ? 'core' : 'fade';
-}
-
-// Whether the pull is given as a velocity change for every dot (with a cap
-// on the whole speed), not as a force for dots touching something. The fade
-// always is; the core is unless `?gapply=force`; `full` only with
-// `?gapply=velocity`.
-export function gravityAsVelocity(
-  settings: Pick<DotpingSettings, 'gravityContact' | 'gravityCore' | 'gravityApply'>,
-) {
-  const shape = gravityShape(settings);
-  if (shape === 'fade') {
-    return true;
-  }
-  if (shape === 'core') {
-    return settings.gravityApply !== 'force';
-  }
-  return settings.gravityApply === 'velocity';
 }

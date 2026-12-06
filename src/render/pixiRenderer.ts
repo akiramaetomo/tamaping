@@ -7,7 +7,7 @@ import {
 } from './afterglow';
 import { type BallSkin, type SkinPicture, ballSkinFor, destroyBallSkin } from './ballSkin';
 import { SPIN_BLUR_SHUTTER, spinBlurIndex } from './spinBlur';
-import { FIXED_STEP_SECONDS } from '../app/stepClock';
+import { FIXED_STEP_SECONDS } from '../sim/fixedStep';
 import { RAY_TEXTURE_RADIUS, rayTexture, redrawRayTexture } from './fxTextures';
 import {
   BALL_CURVE,

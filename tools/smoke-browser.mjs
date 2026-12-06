@@ -1531,6 +1531,57 @@ async function runSpinSound(page, url) {
   await sleep(200);
 }
 
+// A preset switch starts the work from its initial state (spec `Proposed: a
+// preset switch starts the work from its initial state`): with the motor
+// running, `Restart` keeps the spin (light, same work), a switch to the next
+// preset (no motor) stops it and its sound; `?presetswitch=keep` keeps the
+// old way and says so on the overlay. Also times the switch.
+const SPIN_LEVEL = `(() => {
+  const line = (document.querySelector('.debug')?.textContent ?? '').split('\\n')
+    .find((text) => text.startsWith('spin_sound=')) ?? '';
+  return Number(/level=([0-9.]+)/.exec(line)?.[1] ?? 0);
+})()`;
+
+async function runPresetSwitch(page, url) {
+  const motorRunning = async (query) => {
+    await loadApp(page, `${url}?${query}`, DESKTOP);
+    await click(page, 'canvas');
+    await click(page, '.settings-button');
+    await page.evaluate(`document.querySelector('.hud__tab[data-tab="spin"]').click()`);
+    await sleep(100);
+    await page.evaluate(SET_MOTOR(true, true));
+    await click(page, '.settings-button');
+    return waitFor('spin sound level', () => page.evaluate(`${SPIN_LEVEL} > 0.005 || null`), 8000)
+      .then(() => true).catch(() => false);
+  };
+  const nextPreset = async () => {
+    const startedAt = await page.evaluate('performance.now()');
+    await click(page, '.front-preset-bar__step[aria-label="Next preset"]');
+    const ms = await page.evaluate(`performance.now() - ${startedAt}`);
+    await sleep(400);
+    return { level: await page.evaluate(SPIN_LEVEL), ms };
+  };
+
+  const running = await motorRunning('debug=1');
+  await click(page, '.front-preset-bar__restart');
+  await sleep(400);
+  const restarted = await page.evaluate(SPIN_LEVEL);
+  check('preset switch: Restart is light, the motor\'s spin and its sound go on',
+    running && restarted > 0.005, `running=${running} level=${restarted}`);
+  const fresh = await nextPreset();
+  const freshLines = await page.evaluate(`document.querySelector('.debug')?.textContent ?? ''`);
+  check('preset switch: the next preset starts from rest, the spin sound falls silent',
+    fresh.level === 0 && !freshLines.includes('preset_switch='), JSON.stringify(fresh));
+
+  const keepRunning = await motorRunning('debug=1&presetswitch=keep');
+  const kept = await nextPreset();
+  const keepLines = await page.evaluate(`document.querySelector('.debug')?.textContent ?? ''`);
+  check('?presetswitch=keep: the old way, the spin and its sound carry over, the overlay says so',
+    keepRunning && kept.level > 0 && keepLines.split('\n').includes('preset_switch=keep'),
+    JSON.stringify(kept));
+  console.log(`preset switch time (desktop, click to handler end): fresh ${fresh.ms.toFixed(1)} ms, keep ${kept.ms.toFixed(1)} ms`);
+}
+
 // `Gravity core` and `Core radius` on the Mode card (2026-12-02): the slider
 // is greyed out while the core is off, the overlay names the core and the
 // radius in use, and the rows fit a phone.
@@ -2005,6 +2056,7 @@ const SPIN_LAB_PROBE = `(() => {
     smallestTarget: Math.min(...targets),
     barHeight: rect?.height ?? 0,
     ballLine: overlay.find((line) => line.startsWith('ball_radius=')) ?? '',
+    differs: overlay.find((line) => line.startsWith('lab_vs_app ')) ?? '',
     first: overlay[0],
     build: overlay.some((line) => line.startsWith('build=')),
     lines: overlay.filter((line) => /^(spin_input|turn_by|motor|spin_drive|torque|dots)=/.test(line)).join(' | '),
@@ -2114,6 +2166,8 @@ async function runSpinLab(page, url) {
         && start.panelButtons === 'Close,Swerve+,Wall friction+,Sound+'
         && start.smallestTarget >= 44 && start.barHeight <= (viewport === DESKTOP ? 90 : 170)
         && start.ballLine === 'ball_radius=120 weight=100 spin_damping=0'
+        && / particleCount=4\/200 /.test(start.differs) && / controlBallRadius=120\/60 /.test(start.differs)
+        && / ballSpinDamping=0\/0\.5/.test(start.differs)
         && start.press === '1x' && start.pressDisabled === false && start.pressLine === 'wall_press=0.00 x1 grip=0.250'
         && start.spinSound === 'whirr' && start.weight === '100'
         && start.spinLine.startsWith('spin_sound=whirr N=120 f=0Hz wave=sawtooth+square ratio=1.250 mix=0.50'),
@@ -2208,6 +2262,8 @@ async function runSpinLab(page, url) {
     const closed = await page.evaluate(SPIN_LAB_PROBE);
     check(`${label}: Size, Spin damping and Press strength show on the overlay; Close folds the panel`,
       closed.ballLine === 'ball_radius=60 weight=100 spin_damping=0.5' && closed.panelHidden === true
+        && !closed.differs.includes('controlBallRadius=') && !closed.differs.includes('ballSpinDamping=')
+        && closed.differs.includes(' wallPressStrength=3/1')
         && closed.press === '3x' && closed.pressLine === 'wall_press=0.00 x3 grip=0.000'
         && closed.buttons === 'Motor+,Reset,Settings',
       JSON.stringify(closed));
@@ -2277,6 +2333,7 @@ async function main() {
     await runAutoBackup(page, url);
     await runAudioOutput(page, url);
     await runSpinSound(page, url);
+    await runPresetSwitch(page, url);
     await runGravityCore(page, url);
     await runSpinCard(page, url);
     await runSpinInput(page, url);

@@ -90,12 +90,6 @@ export type ImpactParticles = {
   // Hit this step, and the relative speed of the first hit.
   readonly ballPushed: Uint8Array;
   readonly ballHitEnergy: Float64Array;
-  // Velocity that Ball Gravity added this step (px/s), before the walk. A
-  // bounce leaves it out, as an engine that adds a force inside its step
-  // does: otherwise a dot resting on the Ball under Gravity looks as if it
-  // approached and bounces off on every step.
-  readonly pullX: Float64Array;
-  readonly pullY: Float64Array;
 };
 
 // The Ball at the end of the step.
@@ -366,9 +360,8 @@ export class BallImpactWalk {
         continue;
       }
       const fresh = !dots.ballTouch[k] && !dots.ballPushed[k];
-      const bounceVn = this.bounceApproach(c, vn);
-      if ((!this.held || fresh) && bounceVn < -OVERLAP_RESTING_SPEED) {
-        this.contactTarget[c] = -this.restitution * bounceVn;
+      if ((!this.held || fresh) && vn < -OVERLAP_RESTING_SPEED) {
+        this.contactTarget[c] = -this.restitution * vn;
       }
       this.recordHit(k);
     }
@@ -407,9 +400,8 @@ export class BallImpactWalk {
       if (vn >= 0) {
         continue;
       }
-      const bounceVn = this.bounceApproach(0, vn);
-      if (bounceVn < -OVERLAP_RESTING_SPEED) {
-        this.contactTarget[0] = -this.restitution * bounceVn;
+      if (vn < -OVERLAP_RESTING_SPEED) {
+        this.contactTarget[0] = -this.restitution * vn;
       }
       this.recordHit(what);
       this.solve(1);
@@ -592,11 +584,6 @@ export class BallImpactWalk {
       + (this.dots.vy[k] - this.vy) * this.contactNy[c];
   }
 
-  // The approach a bounce answers: without this step's Gravity pull.
-  private bounceApproach(c: number, vn: number) {
-    const k = this.contact[c];
-    return vn - (this.dots.pullX[k] * this.contactNx[c] + this.dots.pullY[k] * this.contactNy[c]);
-  }
 
   // Accumulated normal and friction impulses (projected Gauss-Seidel), until
   // they settle. See `docs/tech/matching-a-physics-engines-contacts.md`. Walls

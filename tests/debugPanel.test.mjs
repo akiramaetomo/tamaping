@@ -178,7 +178,7 @@ test('audio debug lines keep current diagnostic keys and n/a number formatting',
   assert.ok(!lines.some((line) => line.startsWith('overlap_engine=')));
   assert.ok(createAudioDebugLines(diagnostics, 'audio', 1 / 60, 'js').includes('overlap_engine=js'));
   assert.ok(!lines.some((line) => line.startsWith('ball_contact=')));
-  assert.ok(createAudioDebugLines(diagnostics, 'audio', 1 / 60, 'js', 'sink').includes('ball_contact=sink'));
+  assert.ok(createAudioDebugLines(diagnostics, 'audio', 1 / 60, 'js', 'surface').includes('ball_contact=surface'));
 
   assert.equal(lines[0], 'dotping_debug');
   assert.equal(lines[1], 'debug_profile=audio');

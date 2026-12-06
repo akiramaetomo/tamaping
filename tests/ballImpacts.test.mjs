@@ -374,7 +374,7 @@ test('walls bounce, damp and sound as they do with Rapier', () => {
       }
       return { speed: positions(w).ball.speed, sounds };
     };
-    const rapier = run('sink');
+    const rapier = run('surface');
     const walk = run('impact');
     const name = `bounce ${wallRestitution}, damping ${controlBallLinearDamping}`;
     assert.ok(Math.abs(walk.speed - rapier.speed) < 1 + rapier.speed * 0.02, `${name}: ${walk.speed} against ${rapier.speed}`);
@@ -395,7 +395,7 @@ test('a damped Ball trails the pointer as it does with Rapier', () => {
     return 60 + 49 * 4 - positions(w).ball.x;
   };
   for (const damping of [0, 10, 100]) {
-    const rapier = lag('sink', damping);
+    const rapier = lag('surface', damping);
     const walk = lag('impact', damping);
     assert.ok(Math.abs(walk - rapier) < 0.05, `damping ${damping}: ${walk} against ${rapier}`);
   }

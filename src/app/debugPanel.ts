@@ -18,12 +18,10 @@ export type PerfDebugSnapshot = {
   bench?: PerfBenchState | null;
   collisionMode: CollisionMode;
   gravityMode: GravityMode;
-  // The Gravity shape in use (`gravityShape`): `full` with `?gc=full`,
-  // `core` with the Mode card's `Gravity core` (with the radius in use);
-  // `fade` is not shown.
+  // The Gravity shape in use (`gravityShape`): `core` with the Mode card's
+  // `Gravity core` (with the radius in use); `fade` is not shown.
   gravityContact?: string;
   gravityCore?: number;
-  gravityApply?: string;
   // `Gravity reaction` on the Mode card; shown only when on.
   gravityReaction?: boolean;
   // How the Ball is spun (Ball card); see `spinInputLines`.
@@ -78,7 +76,6 @@ export type PhysicsDebugSnapshot = {
   gravityMode: GravityMode;
   gravityContact?: string;
   gravityCore?: number;
-  gravityApply?: string;
   gravityReaction?: boolean;
   // How the Ball is spun (Ball card); see `spinInputLines`.
   spin?: SpinDebug;
@@ -127,19 +124,10 @@ export function debugProfileFromLocation(search: string): DebugProfile {
   return debugProfileFromParams(new URLSearchParams(search));
 }
 
-// `gravity_contact=full`, or `gravity_contact=core gravity_core=94`; nothing
-// for the default fade. `?gapply=` is shown only where it changes something:
-// `velocity` with `full`, `force` with the core.
-function gravityContactLines(contact?: string, core?: number, apply?: string) {
-  if (contact === 'full') {
-    return ['gravity_contact=full', ...(apply === 'velocity' ? ['gravity_apply=velocity'] : [])];
-  }
+// `gravity_contact=core gravity_core=94`; nothing for the default fade.
+function gravityContactLines(contact?: string, core?: number) {
   if (contact === 'core') {
-    return [
-      'gravity_contact=core',
-      `gravity_core=${Math.round(core ?? 0)}`,
-      ...(apply === 'force' ? ['gravity_apply=force'] : []),
-    ];
+    return ['gravity_contact=core', `gravity_core=${Math.round(core ?? 0)}`];
   }
   return [];
 }
@@ -286,7 +274,7 @@ export function createPhysicsDebugLines(snapshot: PhysicsDebugSnapshot) {
     `fps=${Math.round(1 / Math.max(snapshot.deltaSeconds, 0.001))}`,
     `particle_model=${particleModelLabel(snapshot.collisionMode)}`,
     `gravity=${gravityLabel(snapshot.gravityMode)}`,
-    ...gravityContactLines(snapshot.gravityContact, snapshot.gravityCore, snapshot.gravityApply),
+    ...gravityContactLines(snapshot.gravityContact, snapshot.gravityCore),
     ...(snapshot.gravityReaction ? ['gravity_reaction=on'] : []),
     ...spinInputLines(snapshot.spin),
     `dots=${snapshot.particleCount}`,
@@ -300,7 +288,6 @@ export function createPhysicsDebugLines(snapshot: PhysicsDebugSnapshot) {
     `ms_per_step=${snapshot.averageStepMs.toFixed(2)}`,
     `rapier_length_unit=${snapshot.lastStepMetrics.lengthUnit}`,
     `colliders=${snapshot.lastStepMetrics.colliderCount}`,
-    ...(snapshot.lastStepMetrics.pieces ? [`physics_pieces=${snapshot.lastStepMetrics.pieces}`] : []),
     ...(snapshot.lastStepMetrics.overlapEngine
       ? [`overlap_engine=${snapshot.lastStepMetrics.overlapEngine}`]
       : []),
@@ -401,7 +388,7 @@ export function createPerfDebugLines(snapshot: PerfDebugSnapshot) {
       : ['perf_status=collecting']),
     `particle_model=${particleModelLabel(snapshot.collisionMode)}`,
     `gravity=${gravityLabel(snapshot.gravityMode)}`,
-    ...gravityContactLines(snapshot.gravityContact, snapshot.gravityCore, snapshot.gravityApply),
+    ...gravityContactLines(snapshot.gravityContact, snapshot.gravityCore),
     ...(snapshot.gravityReaction ? ['gravity_reaction=on'] : []),
     ...spinInputLines(snapshot.spin),
     `dots=${snapshot.particleCount}`,

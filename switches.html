@@ -757,7 +757,6 @@
     <h2>B. Gyu-Pang☆: Core radius をスライダーで動かす<span class="tag ok">確認済み</span></h2>
     <div class="links">
       <a class="switch" href="./?debug=1" target="_blank">アプリ<small>?debug=1</small></a>
-      <a href="./?gapply=force&amp;debug=1" target="_blank">比較用：力として与える<small>?gapply=force&amp;debug=1</small></a>
     </div>
     <ol>
       <li>工場出荷の <b>Gyu-Pang☆</b> を選び、Mode カードで <code>Gravity core</code> をオンにする。</li>
@@ -776,7 +775,7 @@
 
   <h3>前回の確認（2026-12-01、確認済み）: Gravity reaction のスイッチ、重力は従来どおり</h3>
   <p class="lead">前回の結果（2026-12-01）を受けて、<b>Gravity reaction</b>（重力の反作用）を Mode カードのスイッチにしました。初期値はオフで、プリセットに保存されます。
-    重力の既定は従来の版（表面の手前で 0 まで弱まる）に戻しました。接触まで全力で働く重力は、重力の見直し（別ブランチ）まで <code>?gc=full</code> で試せます。
+    重力の既定は従来の版（表面の手前で 0 まで弱まる）に戻しました。接触まで全力で働く重力は、重力の見直し（別ブランチ）まで <code>?gc=full</code> で試せます（2026-12-07 に外しました）。
     既定の重力は、2026-11-29 より前と同じ動きであることを確かめてあります（Gravity の 36 プリセットで、Ball を 2 秒動かして 3 秒放したときの位置が、前回のコミットとビット単位で同じ）。</p>
 
   <section>
@@ -797,12 +796,12 @@
   </section>
 
   <h3>前々回の確認（2026-11-29〜12-01）: 2 は OK。5 は Mode カードのスイッチに。1、3、4 は重力の見直し（別ブランチ・別スレッド）へ</h3>
-  <p class="lead">記録として残します。重力の既定を従来の版に戻したので、ボタンは「既定（従来）」と「接触まで全力（<code>?gc=full</code>）」の組に変えました。左上に <code>gravity_contact=full</code> と出るのが後者です。</p>
+  <p class="lead">記録として残します。重力の既定を従来の版に戻したので、ボタンは「既定（従来）」と「接触まで全力（<code>?gc=full</code>）」の組に変えました。左上に <code>gravity_contact=full</code> と出るのが後者です。<br>
+    2026-12-07：<code>?gc=full</code> と <code>?gapply=</code> は外しました（構造監査 G2。何を学んだかは <code>docs/url-switches.ja.md</code> の「外したスイッチ」）。下は記録で、「接触まで全力」のボタンは消してあります。左上の <code>physics_pieces=</code> も出なくなりました。</p>
 
   <section>
     <h2>1. 回る Ball に触れた粒が回るか（Rotation test）<span class="tag todo">重力の見直しへ</span></h2>
     <div class="links">
-      <a href="./?gc=full&amp;debug=1" target="_blank">接触まで全力<small>?gc=full&amp;debug=1</small></a>
       <a href="./?debug=1" target="_blank">既定（表面の手前で弱まる）<small>?debug=1</small></a>
     </div>
     <ol>
@@ -835,7 +834,6 @@
   <section>
     <h2>3. Gravity のプリセットに副作用がないか<span class="tag todo">重力の見直しへ</span></h2>
     <div class="links">
-      <a href="./?gc=full&amp;debug=1" target="_blank">接触まで全力<small>?gc=full&amp;debug=1</small></a>
       <a href="./?debug=1" target="_blank">既定<small>?debug=1</small></a>
     </div>
     <ol>
@@ -854,7 +852,6 @@
   <section>
     <h2>4. Ball と粒が一体で回り続けるか（Tama spinner test）<span class="tag todo">重力の見直しへ</span></h2>
     <div class="links">
-      <a href="./?gc=full&amp;debug=1" target="_blank">接触まで全力<small>?gc=full&amp;debug=1</small></a>
       <a href="./?debug=1" target="_blank">既定<small>?debug=1</small></a>
     </div>
     <ol>
@@ -872,9 +869,6 @@
 
   <section>
     <h2>5. 重力の反作用（試し）: 離した Ball が粒に押されて動き出さないか<span class="tag ok">設定にした</span></h2>
-    <div class="links">
-      <a href="./?gc=full&amp;debug=1" target="_blank">接触まで全力（当時の標準）<small>?gc=full&amp;debug=1</small></a>
-    </div>
     <p class="lead">反作用ありでは、Ball が粒を引くのと同じ強さで、粒も Ball を引き返します（作用・反作用）。Ball をホールドしている間は変わりません。離した Ball にだけ効きます。
       当時は <code>?gr=on</code> のスイッチでした。今は Mode カードの <b>Gravity reaction</b> です。結果：宇宙波は Ball が隅に張り付いて NG。Red Typhoon は落ち着く代わりに派手さが消えた。反作用なしのほうが動きがあって面白い（ユーザー、2026-11-30）。下の数値は、当時の標準（接触まで全力）で測ったもの。</p>
     <ol>
@@ -1062,17 +1056,17 @@
 
   <section>
     <h2>3. <code>?bc=sink</code> / <code>?bc=surface</code> Ball と粒の当たり方の旧版<span class="tag ok">実機で確認済み</span></h2>
+    <p class="lead">2026-12-07：<code>?bc=sink</code>（0.3.0 の当たり方）は外しました（構造監査 G2）。下は記録で、そのボタンは消してあります。<code>?bc=surface</code> は残っています。</p>
     <p>粒の並びは、あなたのプリセット Spiral metalphone と同じ物理の値です（重くて動きにくい粒 30 個の渦巻きを、軽い Ball で弾く）。</p>
     <ol>
       <li>左のボタンを押す。左上が <code>bench=H</code> で、粒が渦巻きに並んでいるのを確かめる。</li>
       <li>一度画面に触れる（音が出るようになる）。</li>
       <li>Ball を指で持ち、渦巻きの粒の列に<b>押し付けたまま</b>なぞる。数回繰り返す。</li>
-      <li>真ん中と右のボタンでも同じことをする。</li>
+      <li>右のボタンでも同じことをする。</li>
       <li>最後に、どれか 1 つのタブで画面下の <b>2</b> を押し、同じようになぞる。</li>
     </ol>
     <div class="links">
       <a href="./?dbg=perf&amp;bench=H" target="_blank">標準 (impact)<small>?dbg=perf&amp;bench=H</small></a>
-      <a class="switch" href="./?dbg=perf&amp;bench=H&amp;bc=sink" target="_blank">bc=sink<small>?dbg=perf&amp;bench=H&amp;bc=sink</small></a>
       <a class="switch" href="./?dbg=perf&amp;bench=H&amp;bc=surface" target="_blank">bc=surface<small>?dbg=perf&amp;bench=H&amp;bc=surface</small></a>
     </div>
     <div class="expect">
@@ -1112,7 +1106,6 @@
     <div class="links">
       <a href="./?dbg=perf&amp;bench=B" target="_blank">標準 (impact)<small>?dbg=perf&amp;bench=B</small></a>
       <a class="switch" href="./?dbg=perf&amp;bench=B&amp;bc=surface" target="_blank">bc=surface<small>?dbg=perf&amp;bench=B&amp;bc=surface</small></a>
-      <a class="switch" href="./?dbg=perf&amp;bench=B&amp;bc=sink" target="_blank">bc=sink<small>?dbg=perf&amp;bench=B&amp;bc=sink</small></a>
     </div>
     <p>見どころ: <code>surface</code> は Ball が指から遅れる（記録: 95% 値で 14.5 px、標準は 0）。</p>
   </section>

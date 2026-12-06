@@ -36,21 +36,12 @@ export type OverlapEngine = 'rapier' | 'js';
 // How the TS overlap engine meets a dot the Ball reaches within a step:
 // `impact` moves the Ball from impact to impact (default since
 // 2026-11-27); `surface` stops the Ball there (the 2026-11-22 contact,
-// `?bc=surface`); `sink` lets it move into the dot and pushes it out on the
-// next steps (0.3.0 and before, `?bc=sink`).
-export type OverlapBallContact = 'surface' | 'sink' | 'impact';
+// `?bc=surface`). The 0.3.0 contact `sink` (`?bc=sink`) was removed on
+// 2026-12-07.
+export type OverlapBallContact = 'surface' | 'impact';
 // How a packed crowd enters `Physical collision`: `rest` (covered dots rest
 // and flow out, default) or `held` (the 2026-11-20 entry, `?entry=held`).
 export type PhysicalEntryMode = 'rest' | 'held';
-// `auto` (default): the Mode card's `Gravity core` decides between the fade
-// and the core. `full` (`?gc=full`, a trial from 2026-11-29) overrides both.
-export type GravityContact = 'auto' | 'full';
-// How Ball Gravity is given (URL only, for comparison): `auto` (default) is a
-// velocity change for every dot with the fade and the core, and a force for
-// touching dots with `?gc=full`; `force` (`?gapply=force`) gives the core
-// the force; `velocity` (`?gapply=velocity`) gives `full` the velocity
-// change. The fade always uses the velocity change.
-export type GravityApply = 'auto' | 'force' | 'velocity';
 // How dot Rays are drawn: `mesh` (default) hugs each X; `quad` paints a
 // whole square sprite per dot (0.3.0 and before, `?rays=quad`). Both look
 // the same; `mesh` paints about a third of the pixels.
@@ -272,26 +263,13 @@ export type DotpingSettings = {
   // the Rapier overlap path is removed). Not part of presets. See
   // `overlapParticles.ts`.
   overlapEngine: OverlapEngine;
-  // TS overlap engine only (`?bc=surface` and `?bc=sink` bring back the
-  // earlier contacts for comparison). Not part of presets. See
+  // TS overlap engine only (`?bc=surface` brings back the earlier contact
+  // for comparison). Not part of presets. See
   // `overlapParticles.ts` and `ballImpacts.ts`.
   overlapBallContact: OverlapBallContact;
   // Entry into `Physical collision` (`?entry=held` brings back the first
   // version for comparison). Not part of presets. See `physicalEntry.ts`.
   physicalEntryMode: PhysicalEntryMode;
-  // Ball Gravity's shape near the Ball. `auto` (default): the fade (to 0 over
-  // the last 4 dot radii, as since 2026-06-13), or the Gravity core when the
-  // Mode card's `Gravity core` is on. `full` (`?gc=full`, a trial from
-  // 2026-11-29) acts in full down to contact, so a touching dot presses on
-  // the Ball and friction can turn it. Not part of presets. See
-  // `gravityShape` in `gravityCore.ts`.
-  gravityContact: GravityContact;
-  // How the pull is given (`?gapply=`, for comparison only). A velocity
-  // change on a touching dot meets the solver as a small collision each
-  // step, so a packed crowd jitters and sounds; a force lets it rest
-  // silently. Not part of presets. Spec: `Proposed Gravity Core`,
-  // `Measured: shape, application and cap swapped one at a time`.
-  gravityApply: GravityApply;
   // Target frame rate in `Physical collision` (`?physfps=`, a goal): sets
   // the physics time limit above which covered dots rest. Not part of
   // presets. See `physicalEntry.ts`.
@@ -456,8 +434,6 @@ export const DEFAULT_SETTINGS: DotpingSettings = {
   overlapEngine: 'js',
   overlapBallContact: 'impact',
   physicalEntryMode: 'rest',
-  gravityContact: 'auto',
-  gravityApply: 'auto',
   physicalTargetFps: 60,
   wallPress: 'on',
   wallPressStrength: 1,

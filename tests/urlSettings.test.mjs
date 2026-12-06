@@ -39,8 +39,10 @@ test('url settings accept only known overlap engines', () => {
   assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?overlapEngine=rapier&ov=js').overlapEngine, 'rapier');
   assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?ov=wasm').overlapEngine, 'js');
   assert.equal(DEFAULT_SETTINGS.overlapBallContact, 'impact');
-  assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?bc=sink').overlapBallContact, 'sink');
-  assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?overlapBallContact=sink').overlapBallContact, 'sink');
+  assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?bc=surface').overlapBallContact, 'surface');
+  assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?overlapBallContact=surface').overlapBallContact, 'surface');
+  // `?bc=sink` (the 0.3.0 contact) was removed on 2026-12-07.
+  assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?bc=sink').overlapBallContact, 'impact');
   assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?bc=impact').overlapBallContact, 'impact');
   assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?bc=soft').overlapBallContact, 'impact');
   assert.equal(DEFAULT_SETTINGS.physicalEntryMode, 'rest');

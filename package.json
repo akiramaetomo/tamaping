@@ -1,7 +1,7 @@
 {
   "name": "tamaping",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.4.1",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
@@ -12,6 +12,7 @@
     "preview:lan": "vite preview --host 0.0.0.0 --mode lan",
     "smoke": "npm run build && node tools/smoke-browser.mjs",
     "bench": "npm run build && node tools/bench-browser.mjs",
+    "structure": "node tools/structure-check.mjs",
     "test": "node tools/prepare-node-test-build.mjs --clean && tsc -p tsconfig.test.json && node tools/prepare-node-test-build.mjs && node --test tests/*.test.mjs"
   },
   "dependencies": {

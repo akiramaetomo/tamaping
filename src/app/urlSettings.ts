@@ -10,7 +10,7 @@ import {
 import { debugVisibleFromParams } from './debugPanel';
 
 // Hidden overrides read from the page URL, such as `?lu=10`, `?ov=rapier`,
-// `?bc=sink`, `?entry=held`, `?gc=full`, `?physfps=30`, `?rays=quad`, `?aa=on`,
+// `?bc=surface`, `?entry=held`, `?physfps=30`, `?rays=quad`, `?aa=on`,
 // `?fx=trail`, `?wallpress=off`, `?skin=swirl`, `?spinblur=off`,
 // `?pskin=swirl`, `?pskincolor=own`, `?pgloss=off` and `?debug=1`. Invalid values keep the
 // defaults. Every switch is listed in docs/url-switches.md; keep that list in
@@ -63,25 +63,13 @@ export function settingsFromUrl(defaults: DotpingSettings, search: string): Dotp
   }
 
   const ballContact = params.get('overlapBallContact') ?? params.get('bc');
-  if (ballContact === 'surface' || ballContact === 'sink' || ballContact === 'impact') {
+  if (ballContact === 'surface' || ballContact === 'impact') {
     settings.overlapBallContact = ballContact;
   }
 
   const physicalEntryMode = params.get('physicalEntryMode') ?? params.get('entry');
   if (physicalEntryMode === 'rest' || physicalEntryMode === 'held') {
     settings.physicalEntryMode = physicalEntryMode;
-  }
-
-  // `?gc=full` (trial): Gravity in full down to contact, over the Mode card's
-  // fade or core. The core itself is the Mode card's `Gravity core` now.
-  const gravityContact = params.get('gravityContact') ?? params.get('gc');
-  if (gravityContact === 'full' || gravityContact === 'auto') {
-    settings.gravityContact = gravityContact;
-  }
-
-  const gravityApply = params.get('gravityApply') ?? params.get('gapply');
-  if (gravityApply === 'auto' || gravityApply === 'force' || gravityApply === 'velocity') {
-    settings.gravityApply = gravityApply;
   }
 
   // `?wallpress=off`: a held Ball pressed on a wall is not gripped (the

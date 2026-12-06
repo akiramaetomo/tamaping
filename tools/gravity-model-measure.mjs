@@ -1,4 +1,4 @@
-// Headless measurements of the Ball's Gravity model (fade, full, core) on the
+// Headless measurements of the Ball's Gravity model (fade, core) on the
 // test build. Run `npm test` once first (it builds `.test-build`), then:
 //
 //   node tools/gravity-model-measure.mjs spinner   # `Tama spinner test2` at 10 and 20 rad/s
@@ -6,8 +6,9 @@
 //
 // Spec: `Proposed: the Gravity model as preset settings`, `To measure before
 // building`. Variants are given as settings: `gravityCore` (the Mode card's
-// toggle) with `gravityCoreRadius`, `gravityContact: 'full'` (`?gc=full`)
-// and `gravityApply` (auto | force | velocity).
+// toggle) with `gravityCoreRadius`. The variants `full` (`?gc=full`) and
+// `force` (`?gapply=force`) of 2026-12-02 were removed with those switches
+// on 2026-12-07 (structure audit G2); their numbers are in the spec.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -42,11 +43,8 @@ function presetSettings(raw) {
 
 const VARIANTS = {
   fade: {},
-  full: { gravityContact: 'full' },
-  'core94 force': { gravityCore: true, gravityCoreRadius: 94.3, gravityApply: 'force' },
-  'core94 velocity': { gravityCore: true, gravityCoreRadius: 94.3 },
-  'core200 force': { gravityCore: true, gravityCoreRadius: 200, gravityApply: 'force' },
-  'core200 velocity': { gravityCore: true, gravityCoreRadius: 200 },
+  'core94': { gravityCore: true, gravityCoreRadius: 94.3 },
+  'core200': { gravityCore: true, gravityCoreRadius: 200 },
 };
 
 const fmt = (value, digits = 0) => value.toFixed(digits).padStart(7);
