@@ -39,6 +39,8 @@ import {
   openImportReview,
 } from './importReview';
 import { StartControls } from './startControls';
+import { copySnapGroups } from './snapCopy';
+import { SnapCopyPanel } from './snapCopyPanel';
 import {
   DEFAULT_DESIGN_VIEWPORT,
   computeViewScale,
@@ -283,6 +285,10 @@ export class DotpingApp {
   private snapshotButtons: HTMLButtonElement[] = [];
   private snapshotRecButton: HTMLButtonElement | null = null;
   private snapshotDelButton: HTMLButtonElement | null = null;
+  // The slot last pressed or recorded: `Copy diff` copies the changes made
+  // since (spec `Proposed: copy a change to other snaps`).
+  private snapshotBase: number | null = null;
+  private snapCopy: SnapCopyPanel | null = null;
   private settingsCards = new Map<SettingsCardId, HTMLElement>();
   private settingsTabs: ReturnType<typeof createSettingsTabs<SettingsTabId>> | null = null;
   private activeSettingsTab: SettingsTabId = 'my';
@@ -411,6 +417,7 @@ export class DotpingApp {
     this.snapshots = restored.settings.snapshots
       ? [...restored.settings.snapshots]
       : emptySnapshotSlots();
+    this.snapshotBase = null;
     this.snapPinned = restored.settings.snapPinned === true;
     this.showPresetMyPanel(restored.settings.myPanelItems);
     this.setPinnedGroup(restored.settings.pinnedGroup ?? null, false);
@@ -996,7 +1003,12 @@ export class DotpingApp {
     hint.textContent = 'Tap Rec, then a slot, to keep the current settings.';
     this.snapHintEl = hint;
 
-    const group = createSettingsGroup('Snap', 'snap', [this.createSnapshotBar(), hint], [pin]);
+    const group = createSettingsGroup(
+      'Snap',
+      'snap',
+      [this.createSnapshotBar(), this.createSnapCopy().element, hint],
+      [pin],
+    );
     this.snapEl = group;
     return group;
   }
@@ -1029,6 +1041,7 @@ export class DotpingApp {
       button.textContent = text;
       button.addEventListener('click', () => {
         this.snapshotMode = this.snapshotMode === mode || this.isSnapPinnedShown() ? 'off' : mode;
+        this.snapCopy?.close();
         this.syncSnapshotBar();
       });
       bar.append(button);
@@ -1036,8 +1049,31 @@ export class DotpingApp {
     };
     this.snapshotRecButton = modeButton('rec', 'Rec');
     this.snapshotDelButton = modeButton('del', 'Del');
+    bar.append(this.createSnapCopy().button);
     this.snapshotBarEl = bar;
     return bar;
+  }
+
+  private createSnapCopy() {
+    this.snapCopy ??= new SnapCopyPanel({
+      slots: () => this.snapshots,
+      base: () => this.snapshotBase,
+      current: () => presetSnapshotFromSettings(this.settings),
+      label: (id) => this.controls.definition(id)?.panelLabel ?? id,
+      opened: () => {
+        this.snapshotMode = 'off';
+        this.syncSnapshotBar();
+      },
+      apply: (groups, targets) => {
+        this.snapshots = copySnapGroups(
+          this.snapshots, presetSnapshotFromSettings(this.settings), groups, targets,
+        );
+        this.markPresetCustom();
+        this.syncSnapshotBar();
+        this.scheduleWorkingStateSave();
+      },
+    });
+    return this.snapCopy;
   }
 
   private isSnapPinnedShown() {
@@ -1047,10 +1083,17 @@ export class DotpingApp {
   private pressSnapshot(index: number) {
     const mode = this.isSnapPinnedShown() ? 'off' : this.snapshotMode;
     if (mode === 'rec') {
+      this.snapshotBase = index;
       this.setSnapshotSlot(index, presetSnapshotFromSettings(this.settings));
     } else if (mode === 'del') {
+      if (this.snapshotBase === index) {
+        this.snapshotBase = null;
+      }
       this.setSnapshotSlot(index, null);
     } else {
+      if (this.snapshots[index]) {
+        this.snapshotBase = index;
+      }
       this.applySnapshot(index);
     }
   }
@@ -1136,6 +1179,7 @@ export class DotpingApp {
       'Record the current settings: tap Rec, then a slot', 'Cancel recording');
     syncModeButton(this.snapshotDelButton, 'del',
       'Empty a slot: tap Del, then a slot', 'Cancel emptying');
+    this.snapCopy?.sync(pinned);
   }
 
   private renderMyPanel() {
@@ -1736,6 +1780,8 @@ export class DotpingApp {
     this.snapshots = snapshots ? [...snapshots] : emptySnapshotSlots();
     this.snapPinned = snapPinned === true;
     this.snapshotMode = 'off';
+    this.snapshotBase = null;
+    this.snapCopy?.close();
     this.updateSettings(settings, true, false, fresh);
     this.showPresetMyPanel(myPanelItems);
     if (Object.prototype.hasOwnProperty.call(preset, 'pinnedGroup')) {
@@ -2012,6 +2058,7 @@ export class DotpingApp {
         this.physics?.overlayBallSpin ?? 0,
         this.audio.spinLevel,
         this.audio.spinPan,
+        this.audio.retrigger,
       ),
       ...lines.slice(1),
     ];

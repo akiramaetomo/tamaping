@@ -12,6 +12,19 @@ import {
   sliderFromMarks,
   sliderFromPitchRatio,
 } from '../../audio/spinSound';
+import {
+  ATTACK_SLIDER_MAX,
+  PEGS_SLIDER_MAX,
+  RELEASE_SLIDER_MAX,
+  attackFromSlider,
+  formatMs,
+  formatPegs,
+  pegsFromSlider,
+  releaseFromSlider,
+  sliderFromAttack,
+  sliderFromPegs,
+  sliderFromRelease,
+} from '../../audio/spinRetrigger';
 import type { AudioSpinSound, AudioWaveform, DotpingSettings } from '../../sim/settings';
 import { VOLUME_SLIDER_MAX, formatVolume, sliderFromVolume, volumeFromSlider } from '../../sim/voiceVolume';
 import type { ControlDefinition } from '../controlRegistry';
@@ -221,7 +234,61 @@ function spinSoundControls(ctx: CardContext) {
       onInput: (value) => update({ audioSpinMix: value / MIX_SLIDER_MAX }),
       enabled: on,
     })),
+    ...retriggerControls(ctx, on),
     volumeControl(ctx, 'spin', 'audioSpinVolume', SPIN_VALUE_WIDTH, on),
+  ];
+}
+
+// `Retrigger`: the spin voice plucked `Pegs` times per turn, each pluck
+// rising in `Attack` and dying away in `Release` (spec `Proposed: retrigger
+// the spin sound`). The three rows grey out while it is off, keeping their
+// values; each changes only the plucks.
+function retriggerControls(ctx: CardContext, soundOn: () => boolean) {
+  const update = (patch: Partial<DotpingSettings>) => ctx.update(patch, false);
+  const plucking = () => soundOn() && ctx.settings().audioSpinRetrigger;
+  const slider = (
+    id: string,
+    label: string,
+    max: number,
+    slider: () => number,
+    format: () => string,
+    onInput: (value: number) => void,
+  ) => ctx.define(rangeSetting({
+    id: `audio.spin.${id}`,
+    card: 'audio',
+    label,
+    panelLabel: `Spin ${label.toLowerCase()}`,
+    min: 0,
+    max,
+    step: 1,
+    slider,
+    format,
+    valueWidth: SPIN_VALUE_WIDTH,
+    onInput,
+    enabled: plucking,
+  }));
+  return [
+    ctx.define(toggleSetting({
+      id: 'audio.spin.retrigger',
+      card: 'audio',
+      label: 'Retrigger',
+      panelLabel: 'Spin retrigger',
+      read: () => ctx.settings().audioSpinRetrigger,
+      onChange: (value) => update({ audioSpinRetrigger: value }),
+      enabled: soundOn,
+    })),
+    slider('pegs', 'Pegs', PEGS_SLIDER_MAX,
+      () => sliderFromPegs(ctx.settings().audioSpinPegs),
+      () => formatPegs(ctx.settings().audioSpinPegs),
+      (value) => update({ audioSpinPegs: pegsFromSlider(value) })),
+    slider('attack', 'Attack', ATTACK_SLIDER_MAX,
+      () => sliderFromAttack(ctx.settings().audioSpinAttackMs),
+      () => formatMs(ctx.settings().audioSpinAttackMs),
+      (value) => update({ audioSpinAttackMs: attackFromSlider(value) })),
+    slider('release', 'Release', RELEASE_SLIDER_MAX,
+      () => sliderFromRelease(ctx.settings().audioSpinReleaseMs),
+      () => formatMs(ctx.settings().audioSpinReleaseMs),
+      (value) => update({ audioSpinReleaseMs: releaseFromSlider(value) })),
   ];
 }
 

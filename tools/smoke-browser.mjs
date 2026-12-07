@@ -962,6 +962,117 @@ async function runMyPanelSnapshots(page, url) {
   await page.evaluate(`${CLEAR_STORAGE}`);
 }
 
+// `Copy diff` (spec: `Proposed: copy a change to other snaps`).
+const SNAP_COPY = `(() => {
+  const group = document.querySelector('#settings-panel .hud__group--snap') ?? document.querySelector('.hud__group--snap');
+  const bar = group.querySelector('.hud__snapshots');
+  const copy = bar.querySelector('.hud__snapshot-copy');
+  const rec = bar.querySelector('.hud__snapshot-rec');
+  const panel = group.querySelector('.hud__snap-copy');
+  const slotWidths = [...bar.querySelectorAll('.hud__snapshot')].map((b) => Math.round(b.getBoundingClientRect().width));
+  return {
+    copyShown: !copy.hidden,
+    copyDisabled: copy.disabled,
+    copyOneLine: Math.abs(copy.getBoundingClientRect().height - rec.getBoundingClientRect().height) < 1,
+    rowFits: bar.scrollWidth <= bar.clientWidth + 1,
+    slotWidths,
+    open: !panel.hidden,
+    title: panel.querySelector('.hud__snap-copy-title').textContent,
+    items: [...panel.querySelectorAll('.hud__snap-copy-item')].map((row) => row.textContent),
+    targets: [...panel.querySelectorAll('.hud__snap-copy-slot')].map((b) => (b.disabled ? 'x' : b.getAttribute('aria-pressed') === 'true' ? '1' : '0')).join(''),
+    applyDisabled: panel.querySelector('.hud__snap-copy-actions .hud__button').disabled,
+  };
+})()`;
+const MY_RANGE = (index) => `document.querySelectorAll('.hud__group--my .hud__my-items input[type="range"]')[${index}]`;
+const setMyRange = (index, value) => `(() => {
+  const input = ${MY_RANGE(index)};
+  input.value = ${JSON.stringify(String(value))};
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  return input.value;
+})()`;
+const readMyRange = (index) => `${MY_RANGE(index)}.value`;
+
+async function runSnapCopyDiff(page, url) {
+  for (const [label, viewport] of [['1280px', DESKTOP], ['360px', PHONE]]) {
+    await page.evaluate(`(() => {
+      ${CLEAR_STORAGE};
+      localStorage.setItem('dotping.userPresets.v1', ${JSON.stringify(JSON.stringify([{
+        name: 'Copy diff',
+        settings: { pinnedGroup: null, myPanelItems: ['mode.gravityStrength', 'particles.rim'] },
+      }]))});
+    })()`);
+    await loadApp(page, url, viewport);
+    await page.evaluate(selectPreset('user:0'));
+    await sleep(100);
+    await page.evaluate(`document.querySelector('.settings-button').click()`);
+    await page.evaluate(`document.querySelector('.hud__tab[data-tab="snap"]')?.click()`);
+    await sleep(150);
+    const read = () => page.evaluate(SNAP_COPY);
+
+    let state = await read();
+    check(`copy diff ${label}: the button shows, disabled without a base`,
+      state.copyShown && state.copyDisabled, JSON.stringify(state));
+    check(`copy diff ${label}: Copy diff stays on one line, the row fits and the slots keep a thumb's width`,
+      state.copyOneLine && state.rowFits && Math.min(...state.slotWidths) >= 40,
+      `${state.copyOneLine} ${state.rowFits} ${state.slotWidths}`);
+
+    // Three slots with different strengths, the same rim.
+    const g1 = await page.evaluate(readMyRange(0));
+    const rim = await page.evaluate(readMyRange(1));
+    await page.evaluate(PRESS_REC);
+    await page.evaluate(pressSnapshot(0));
+    const g2 = await page.evaluate(setMyRange(0, Number(g1) + 15));
+    await page.evaluate(PRESS_REC);
+    await page.evaluate(pressSnapshot(1));
+    const g3 = await page.evaluate(setMyRange(0, Number(g1) + 30));
+    await page.evaluate(PRESS_REC);
+    await page.evaluate(pressSnapshot(2));
+    state = await read();
+    check(`copy diff ${label}: right after Rec there is nothing to copy`, state.copyDisabled, JSON.stringify(state));
+
+    // On slot 1: a new rim (for all) and a new strength (for 1 alone).
+    await page.evaluate(pressSnapshot(0));
+    const rimNew = await page.evaluate(setMyRange(1, Number(rim) - 30));
+    await page.evaluate(setMyRange(0, Number(g1) + 5));
+    state = await read();
+    check(`copy diff ${label}: a change since the base enables the button`, !state.copyDisabled, JSON.stringify(state));
+    await page.evaluate(`document.querySelector('.hud__group--snap .hud__snapshot-copy').click()`);
+    state = await read();
+    check(`copy diff ${label}: the list names both changes, the filled slots are chosen`,
+      state.open && state.title === 'Changed since slot 1'
+        && JSON.stringify(state.items) === JSON.stringify(['Gravity strength', 'Particle rim %'])
+        && state.targets === '111x' && !state.applyDisabled && state.rowFits,
+      JSON.stringify(state));
+    // Uncheck the strength, then Apply.
+    await page.evaluate(`document.querySelector('.hud__snap-copy-item input').click()`);
+    await page.evaluate(`document.querySelector('.hud__snap-copy-actions .hud__button').click()`);
+    await sleep(100);
+    state = await read();
+    check(`copy diff ${label}: Apply closes the list and shows Modified`,
+      !state.open && (await page.evaluate(PRESET_STATUS)) === 'Modified', JSON.stringify(state));
+
+    const values = [];
+    for (const index of [1, 2, 0]) {
+      await page.evaluate(pressSnapshot(index));
+      await sleep(50);
+      values.push([await page.evaluate(readMyRange(0)), await page.evaluate(readMyRange(1))]);
+    }
+    check(`copy diff ${label}: every slot got the rim and kept its own strength`,
+      rimNew !== rim && JSON.stringify(values) === JSON.stringify([[g2, rimNew], [g3, rimNew], [g1, rimNew]]),
+      `${JSON.stringify(values)} want ${g1} ${g2} ${g3} rim ${rimNew}`);
+
+    // A preset switch clears the base.
+    await page.evaluate(setMyRange(1, Number(rim)));
+    await page.evaluate(selectPreset(FACTORY_WITHOUT_ROWS));
+    await sleep(100);
+    state = await read();
+    check(`copy diff ${label}: applying a preset clears the base`, state.copyDisabled && !state.open,
+      JSON.stringify(state));
+    await sleep(800);
+  }
+  await page.evaluate(`${CLEAR_STORAGE}`);
+}
+
 // The browser's file picker cannot run headless, so it hands out a real file
 // handle from the origin's private file system instead.
 const FAKE_PICKER = `window.showSaveFilePicker = async () => {
@@ -1393,6 +1504,9 @@ const SPIN_SOUND_PROBE = `(() => {
     rows: rows.map((element) => element.querySelector('span')?.textContent).join(','),
     disabled: rows.filter((element) => element.querySelector('input, select')?.disabled)
       .map((element) => element.querySelector('span')?.textContent).join(','),
+    // \`Retrigger\` (a toggle row, 2026-12-08).
+    retrigger: panel?.querySelector('.hud__toggle input')?.checked ?? null,
+    retriggerDisabled: panel?.querySelector('.hud__toggle input')?.disabled ?? null,
     choice: row('Spin sound')?.querySelector('select').value ?? null,
     marks: row('Marks')?.querySelector('.hud__value')?.textContent ?? null,
     // \`Volume\`, the last row of each tab, and its value text.
@@ -1422,6 +1536,11 @@ const SET_MOTOR = (on, driveTop) => `(() => {
     .find((row) => row.querySelector('span')?.textContent === 'Motor speed').querySelector('input');
   drive.value = ${driveTop} ? drive.max : '0';
   drive.dispatchEvent(new Event('input', { bubbles: true }));
+})()`;
+
+const SET_RETRIGGER = (on) => `(() => {
+  const input = document.querySelector('.hud__audio-panel[data-audio-panel="spin"] .hud__toggle input');
+  if (input.checked !== ${on}) input.click();
 })()`;
 
 // Value texts stay on one line inside their column over each slider's whole
@@ -1487,12 +1606,13 @@ async function runSpinSound(page, url) {
     const start = await page.evaluate(SPIN_SOUND_PROBE);
     check(`${label}: Audio tabs Ball, Particle, Spin on one row over a dividing line; the Spin tab holds the spin sound rows and Volume`,
       start.tabs === 'Ball,Particle,Spin' && start.shown
-        && start.rows === 'Spin sound,Marks,Wave 1,Wave 2,Pitch ratio,Mix,Volume' && start.tabRows === 1
+        && start.rows === 'Spin sound,Marks,Wave 1,Wave 2,Pitch ratio,Mix,Pegs,Attack,Release,Volume' && start.tabRows === 1
         && start.divider === 'solid' && start.scrollWidth <= viewport.width,
       JSON.stringify(start));
     check(`${label}: Spin sound starts on as Hum (60, Sine + Sine), the rows alive, the overlay names it`,
-      start.choice === 'hum' && start.disabled === '' && start.marks === '60 /turn'
-        && start.line.startsWith('spin_sound=hum N=60 ') && start.line.includes(' wave=sine+sine '),
+      start.choice === 'hum' && start.disabled === 'Pegs,Attack,Release' && start.marks === '60 /turn'
+        && start.line.startsWith('spin_sound=hum N=60 ') && start.line.includes(' wave=sine+sine ')
+        && start.retrigger === false && start.retriggerDisabled === false && start.line.includes(' retrig=off '),
       JSON.stringify(start));
     check(`${label}: each Audio tab ends with Volume: Ball and Particle 0 dB, Spin +6 dB`,
       start.volumes === 'Volume 0 dB,Volume 0 dB,Volume +6 dB', JSON.stringify(start));
@@ -1500,14 +1620,14 @@ async function runSpinSound(page, url) {
     await sleep(300);
     const off = await page.evaluate(SPIN_SOUND_PROBE);
     check(`${label}: Off greys the tone rows and Volume and clears the overlay line`,
-      off.choice === 'off' && off.disabled === 'Marks,Wave 1,Wave 2,Pitch ratio,Mix,Volume'
-        && off.marks === '60 /turn' && off.line === '',
+      off.choice === 'off' && off.disabled === 'Marks,Wave 1,Wave 2,Pitch ratio,Mix,Pegs,Attack,Release,Volume'
+        && off.retriggerDisabled === true && off.marks === '60 /turn' && off.line === '',
       JSON.stringify(off));
     await page.evaluate(setSpinSound('hum'));
     await sleep(300);
     const sweep = await page.evaluate(AUDIO_VALUE_SWEEP);
     check(`${label}: every Audio value text stays on one line in its column over the slider's range`,
-      sweep.rows === 12 && sweep.bad.length === 0, JSON.stringify(sweep));
+      sweep.rows === 15 && sweep.bad.length === 0, JSON.stringify(sweep));
     check(`${label}: Wave 1 and Wave 2 side by side on one row, each select whole`,
       sweep.waves === 2 && sweep.waveRows === 1 && sweep.fit, JSON.stringify(sweep));
   }
@@ -1526,6 +1646,21 @@ async function runSpinSound(page, url) {
   // Stereo is the default \`Output\`: the voice is placed by the Ball.
   check('phone 360px: in Stereo the spin sound line shows its pan',
     /level=[0-9.]+ pan=-?[0-9.]+$/.test(level ?? ''), level ?? 'no level');
+  // \`Retrigger\` on: the built app's worklet loads (its source comes from
+  // the minified envelope) and keeps running while the motor turns; the
+  // overlay names the plucks. Then off again (the default).
+  await page.evaluate(SET_RETRIGGER(true));
+  const plucking = await waitFor('retrigger line', () => page.evaluate(`(() => {
+    const line = (document.querySelector('.debug')?.textContent ?? '').split('\\n')
+      .find((text) => text.startsWith('spin_sound=')) ?? '';
+    return /retrig=4 A=5ms R=300ms rate=[0-9.]+Hz/.test(line) ? line : null;
+  })()`), 8000).catch(() => null);
+  await sleep(500);
+  const still = await page.evaluate(`(document.querySelector('.debug')?.textContent ?? '').split('\\n')
+    .find((text) => text.startsWith('spin_sound=')) ?? ''`);
+  check('phone 360px: Retrigger on: the worklet loads and runs, the overlay names the plucks',
+    Boolean(plucking) && /retrig=4 A=5ms R=300ms rate=[0-9.]+Hz/.test(still), still || 'no line');
+  await page.evaluate(SET_RETRIGGER(false));
   // Hum stays on: the default.
   await page.evaluate(SET_MOTOR(false, false));
   await sleep(200);
@@ -2162,8 +2297,8 @@ async function runSpinLab(page, url) {
         && start.drive === 'off · 0' && start.torque === '1.00x' && start.first === 'spin lab' && start.build
         && start.lines === 'spin_input=twist | turn_by=rub | dots=4 swerve=on wall_friction=0.50'
         && start.buttons === 'Motor,Reset,Settings' && start.barFields === 'Motor speed,Weight'
-        && start.panelHidden === true && start.groups === 'Hand,Ball,Field,Sound'
-        && start.panelButtons === 'Close,Swerve+,Wall friction+,Sound+'
+        && start.panelHidden === true && start.groups === 'Hand,Ball,Field,Sound,Retrigger'
+        && start.panelButtons === 'Close,Swerve+,Wall friction+,Sound+,Retrigger'
         && start.smallestTarget >= 44 && start.barHeight <= (viewport === DESKTOP ? 90 : 170)
         && start.ballLine === 'ball_radius=120 weight=100 spin_damping=0'
         && / particleCount=4\/200 /.test(start.differs) && / controlBallRadius=120\/60 /.test(start.differs)
@@ -2192,7 +2327,7 @@ async function runSpinLab(page, url) {
       changed.input === 'pivot' && changed.turnByDisabled === true && changed.drive === '1000 rpm' && changed.driveScale === 'L,0,R'
         && changed.ballSpin > 15 && changed.buttons === 'Motor+,Reset,Settings+'
         && changed.panelHidden === false && changed.panelInside && changed.panelValuesOneLine
-        && changed.panelButtons === 'Close,Swerve+,Wall friction,Sound+' && changed.pressDisabled === true
+        && changed.panelButtons === 'Close,Swerve+,Wall friction,Sound+,Retrigger' && changed.pressDisabled === true
         && changed.lines === 'spin_input=pivot | motor=on | spin_drive=104.72 | torque=1.00x | dots=4 swerve=on wall_friction=0.00'
         && changed.barInside && changed.scrollWidth <= viewport.width,
       JSON.stringify(changed));
@@ -2328,6 +2463,7 @@ async function main() {
     await runWorkProtection(page, url);
     await runPresetMyPanel(page, url);
     await runMyPanelSnapshots(page, url);
+    await runSnapCopyDiff(page, url);
     await runImportMerge(page, url);
     await runPresetStart(page, url);
     await runAutoBackup(page, url);

@@ -7,6 +7,16 @@
 // `docs/tech/ticks-and-buzz.md`.
 
 import type { AudioSpinSound, AudioWaveform, DotpingSettings } from '../sim/settings';
+import {
+  DEFAULT_ATTACK_MS,
+  DEFAULT_PEGS,
+  DEFAULT_RELEASE_MS,
+  RETRIGGER_PROCESSOR,
+  retriggerRate,
+  retriggerText,
+  type RetriggerState,
+  type RetriggerTuning,
+} from './spinRetrigger';
 import { voicePan } from './stereoOutput';
 
 // `custom`: N set by the slider, off the named values.
@@ -53,7 +63,7 @@ export type SpinSoundTuning = {
   mix: number;
   // `Volume`, a gain factor on the whole voice (1 = 0 dB, 0 = `Off`).
   volume: number;
-};
+} & RetriggerTuning;
 
 // `Spin Lab`'s start: `Whirr`, Sawtooth + Square, where the low-speed ticks
 // were found. The main app's defaults are a soft hum (`DEFAULT_SETTINGS`).
@@ -65,12 +75,16 @@ export const DEFAULT_SPIN_SOUND_TUNING: SpinSoundTuning = {
   ratio: 1.25,
   mix: 0.5,
   volume: 1,
+  retrigger: false,
+  pegs: DEFAULT_PEGS,
+  attackMs: DEFAULT_ATTACK_MS,
+  releaseMs: DEFAULT_RELEASE_MS,
 };
 
 // The main app's settings as the voice's tuning (Audio card, `Spin` tab).
 export function spinSoundTuning(settings: Pick<DotpingSettings,
   | 'audioSpinSound' | 'audioSpinMarks' | 'audioSpinWave1' | 'audioSpinWave2' | 'audioSpinRatio' | 'audioSpinMix'
-  | 'audioSpinVolume'>,
+  | 'audioSpinVolume' | 'audioSpinRetrigger' | 'audioSpinPegs' | 'audioSpinAttackMs' | 'audioSpinReleaseMs'>,
 ): SpinSoundTuning {
   return {
     choice: settings.audioSpinSound,
@@ -80,6 +94,10 @@ export function spinSoundTuning(settings: Pick<DotpingSettings,
     ratio: settings.audioSpinRatio,
     mix: settings.audioSpinMix,
     volume: settings.audioSpinVolume,
+    retrigger: settings.audioSpinRetrigger,
+    pegs: settings.audioSpinPegs,
+    attackMs: settings.audioSpinAttackMs,
+    releaseMs: settings.audioSpinReleaseMs,
   };
 }
 
@@ -189,8 +207,9 @@ export function formatPitchRatio(ratio: number): string {
   return detent && Math.abs(detent[0] - ratio) < 1e-9 ? `${text} · ${detent[1]}` : text;
 }
 
-// The overlay's line: what is sounding now.
-export function spinSoundLine(tuning: SpinSoundTuning, spin: number): string {
+// The overlay's line: what is sounding now, then `Retrigger`
+// (`retrig=...`; `retriggerState` whether its worklet is loaded).
+export function spinSoundLine(tuning: SpinSoundTuning, spin: number, retriggerState: RetriggerState = 'ready'): string {
   if (tuning.choice === 'off') {
     return 'spin_sound=off';
   }
@@ -198,7 +217,8 @@ export function spinSoundLine(tuning: SpinSoundTuning, spin: number): string {
   const pitch = spinSoundPitch(spin, marks);
   const sounding = spinSoundLoudness(spin) > 0;
   return `spin_sound=${tuning.choice} N=${marks} f=${sounding ? Math.round(pitch) : 0}Hz`
-    + ` wave=${tuning.wave1}+${tuning.wave2} ratio=${tuning.ratio.toFixed(3)} mix=${tuning.mix.toFixed(2)}`;
+    + ` wave=${tuning.wave1}+${tuning.wave2} ratio=${tuning.ratio.toFixed(3)} mix=${tuning.mix.toFixed(2)}`
+    + ` ${retriggerText(tuning, spin, retriggerState)}`;
 }
 
 // The overlay's tail after the line: the voice's gain now and, in stereo,
@@ -211,27 +231,44 @@ export function spinSoundLevelText(level: number, pan: number | null): string {
 
 // The main app's overlay: the line, the voice's gain now and its pan, only
 // while the sound is on (the Lab always shows its line).
-export function spinSoundDebugLines(tuning: SpinSoundTuning, spin: number, level: number, pan: number | null): string[] {
-  return tuning.choice === 'off' ? [] : [`${spinSoundLine(tuning, spin)} ${spinSoundLevelText(level, pan)}`];
+export function spinSoundDebugLines(
+  tuning: SpinSoundTuning, spin: number, level: number, pan: number | null, retriggerState: RetriggerState = 'ready',
+): string[] {
+  return tuning.choice === 'off'
+    ? []
+    : [`${spinSoundLine(tuning, spin, retriggerState)} ${spinSoundLevelText(level, pan)}`];
 }
 
 // The two running oscillators. Made when the sound starts, stopped when it is
 // turned off or sound is disabled; pitch, gain and place always glide. In
 // stereo one panner after both places the voice where the Ball is across the
 // table, by the impacts' rule (spec `Proposed: the spin sound in stereo`).
+// With `retrigger` (its worklet loaded) both oscillators pass through one
+// more gain, whose gain is the pluck envelope (`spinRetrigger.ts`); the
+// envelope is 1 while `Retrigger` is off. Without it the graph is as before.
 export class SpinVoice {
   private readonly oscillator1: OscillatorNode;
   private readonly oscillator2: OscillatorNode;
   private readonly gain1: GainNode;
   private readonly gain2: GainNode;
   private readonly panner: StereoPannerNode | null;
+  private readonly pluckGain: GainNode | null = null;
+  private readonly plucker: AudioWorkletNode | null = null;
+  // The worklet stopped on an error (`processorerror`): the engine then
+  // makes the voice again without plucks.
+  pluckFailed = false;
   // The total gain last asked for, for the clip estimate.
   level = 0;
   // Where the Ball was last (-1 left wall .. 1 right wall, `impactPan`).
   place = 0;
   private placed = false;
 
-  constructor(private readonly context: AudioContext, destination: AudioNode, readonly stereo: boolean) {
+  constructor(
+    private readonly context: AudioContext,
+    destination: AudioNode,
+    readonly stereo: boolean,
+    readonly retrigger = false,
+  ) {
     this.oscillator1 = context.createOscillator();
     this.oscillator2 = context.createOscillator();
     this.gain1 = context.createGain();
@@ -239,7 +276,24 @@ export class SpinVoice {
     this.gain1.gain.value = 0;
     this.gain2.gain.value = 0;
     this.panner = stereo ? context.createStereoPanner() : null;
-    const out = this.panner ?? destination;
+    const end = this.panner ?? destination;
+    if (retrigger) {
+      // The gain's own value 0, plus the envelope at its input: the
+      // envelope is the gain.
+      this.pluckGain = context.createGain();
+      this.pluckGain.gain.value = 0;
+      this.plucker = new AudioWorkletNode(context, RETRIGGER_PROCESSOR, {
+        numberOfInputs: 0,
+        numberOfOutputs: 1,
+        outputChannelCount: [1],
+      });
+      this.plucker.addEventListener('processorerror', () => {
+        this.pluckFailed = true;
+      });
+      this.plucker.connect(this.pluckGain.gain);
+      this.pluckGain.connect(end);
+    }
+    const out = this.pluckGain ?? end;
     this.oscillator1.connect(this.gain1).connect(out);
     this.oscillator2.connect(this.gain2).connect(out);
     this.panner?.connect(destination);
@@ -284,6 +338,21 @@ export class SpinVoice {
     }
     this.gain1.gain.setTargetAtTime(gain1, now, FOLLOW_SECONDS);
     this.gain2.gain.setTargetAtTime(gain2, now, FOLLOW_SECONDS);
+    this.updatePlucks(spin, tuning, loudness > 0, now);
+  }
+
+  // The pluck rate follows the spin as the pitch does; silent, it falls to 0
+  // and the processor arms the next pluck.
+  private updatePlucks(spin: number, tuning: SpinSoundTuning, sounding: boolean, now: number) {
+    const params = this.plucker?.parameters;
+    if (!params) {
+      return;
+    }
+    const param = (name: string) => params.get(name);
+    param('on')?.setValueAtTime(tuning.retrigger ? 1 : 0, now);
+    param('attack')?.setValueAtTime(tuning.attackMs / 1000, now);
+    param('release')?.setValueAtTime(tuning.releaseMs / 1000, now);
+    param('rate')?.setTargetAtTime(sounding ? retriggerRate(spin, tuning.pegs) : 0, now, FOLLOW_SECONDS);
   }
 
   // Fades out, then stops and lets go of the nodes.
@@ -297,6 +366,9 @@ export class SpinVoice {
     this.oscillator2.stop(end);
     this.oscillator2.addEventListener('ended', () => {
       try {
+        this.plucker?.port.postMessage('end');
+        this.plucker?.disconnect();
+        this.pluckGain?.disconnect();
         this.oscillator1.disconnect();
         this.oscillator2.disconnect();
         this.gain1.disconnect();

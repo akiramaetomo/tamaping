@@ -89,10 +89,12 @@ test('a world built from the lab scene takes the lab’s way and its dots', () =
 
 test('the lab starts with whirr and the agreed tone; the URL sets the spin sound', () => {
   assert.deepEqual(DEFAULT_LAB_CHOICE.spinSound,
-    { choice: 'whirr', marks: 120, wave1: 'sawtooth', wave2: 'square', ratio: 1.25, mix: 0.5, volume: 1 });
+    { choice: 'whirr', marks: 120, wave1: 'sawtooth', wave2: 'square', ratio: 1.25, mix: 0.5, volume: 1,
+      retrigger: false, pegs: 4, attackMs: 5, releaseMs: 300 });
   const hum = labChoiceFromUrl('?spinsound=hum&wave1=triangle&wave2=sine&ratio=1.5&mix=0.2');
   assert.deepEqual(hum.spinSound,
-    { choice: 'hum', marks: 60, wave1: 'triangle', wave2: 'sine', ratio: 1.5, mix: 0.2, volume: 1 });
+    { choice: 'hum', marks: 60, wave1: 'triangle', wave2: 'sine', ratio: 1.5, mix: 0.2, volume: 1,
+      retrigger: false, pegs: 4, attackMs: 5, releaseMs: 300 });
   // `?n=` sets N and names it.
   assert.deepEqual(
     [labChoiceFromUrl('?n=7').spinSound.choice, labChoiceFromUrl('?n=7').spinSound.marks], ['custom', 7]);

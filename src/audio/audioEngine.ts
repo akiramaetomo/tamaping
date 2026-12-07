@@ -22,6 +22,7 @@ import {
   type AudioOutput,
 } from './stereoOutput';
 import { SpinVoice, type SpinSoundTuning } from './spinSound';
+import { loadRetriggerWorklet, type RetriggerState } from './spinRetrigger';
 
 type AudioTuning = Pick<
   DotpingSettings,
@@ -210,6 +211,12 @@ export class AudioEngine {
   private lastFrame: FrameAudioDiagnostics = createEmptyFrameDiagnostics();
   // The spin sound's two oscillators, outside the impact voices' places.
   private spinVoice: SpinVoice | null = null;
+  // `Retrigger`'s worklet: loaded once the context is made; false until then
+  // and where it cannot load (the voice then plays without plucks).
+  private retriggerState: RetriggerState = 'loading';
+  private get retriggerReady() {
+    return this.retriggerState === 'ready';
+  }
 
   get activeVoiceCount() {
     return this.voices;
@@ -322,11 +329,21 @@ export class AudioEngine {
     // `Output` changed while it sounds: the voice is made again for the new
     // output (impacts take it from their next start).
     const stereo = this.output === 'stereo';
-    if (this.spinVoice && this.spinVoice.stereo !== stereo) {
+    // So is a voice made before `Retrigger`'s worklet was loaded, and one
+    // whose worklet failed (then without plucks, and the overlay says so).
+    if (this.spinVoice?.pluckFailed) {
+      this.retriggerState = 'unavailable';
+    }
+    if (this.spinVoice && (this.spinVoice.stereo !== stereo || this.spinVoice.retrigger !== this.retriggerReady)) {
       this.stopSpin();
     }
-    this.spinVoice ??= new SpinVoice(context, context.destination, stereo);
+    this.spinVoice ??= new SpinVoice(context, context.destination, stereo, this.retriggerReady);
     this.spinVoice.update(spin, tuning, place);
+  }
+
+  // Whether `Retrigger` can pluck (its worklet loaded), for the overlay.
+  get retrigger(): RetriggerState {
+    return this.retriggerState;
   }
 
   // The spin sound's total gain now (0 when silent).
@@ -528,7 +545,13 @@ export class AudioEngine {
   }
 
   private ensureContext() {
-    this.context ??= new AudioContext();
+    if (!this.context) {
+      const context = new AudioContext();
+      this.context = context;
+      void loadRetriggerWorklet(context).then((ready) => {
+        this.retriggerState = ready ? 'ready' : 'unavailable';
+      });
+    }
     return this.context;
   }
 

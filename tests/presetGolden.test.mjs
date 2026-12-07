@@ -61,8 +61,12 @@ import {
 // branch) the Ball card's skin colours and `Gloss`: `ballSkinColor: "own"`,
 // `ballSkinGloss: "on"` after `ballSkin` (`Marble colors`, gloss on: every
 // preset keeps today's look); with them removed the hash is the previous
-// `05ad664c...f026da`.
-const GOLDEN_SHA256 = '1c3a9c69b43833df07700f30bc2249a3a50fd1fcc96c0f586ca1d61d24670f9c';
+// `05ad664c...f026da`. Then (2026-12-08, `feat/spin-retrigger`) the spin
+// sound's `Retrigger`: `audioSpinRetrigger: false`, `audioSpinPegs: 4`,
+// `audioSpinAttackMs: 5`, `audioSpinReleaseMs: 300` after `audioSpinMix`
+// (off: every preset sounds as before); with them removed the hash is the
+// previous `1c3a9c69...70f9c`.
+const GOLDEN_SHA256 = '2ea72b3e04d4150151f45ed45df1eb3ec1328fbbd578f6e0f27dc3d60b38186e';
 
 export function presetGoldenText() {
   const lines = [JSON.stringify(presetFromSettings(DEFAULT_SETTINGS))];

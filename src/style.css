@@ -933,6 +933,7 @@ button:disabled {
 
 .hud__snapshots {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -943,7 +944,9 @@ button:disabled {
 
 .hud__snapshot {
   flex: 1 1 0;
-  min-width: 0;
+  /* A thumb's width: on a phone `Copy diff` wraps under `Rec` / `Del`
+     rather than squeezing the slots. */
+  min-width: 40px;
   padding: 0;
   font-variant-numeric: tabular-nums;
 }
@@ -985,6 +988,86 @@ button:disabled {
 .hud__snapshots.is-deleting .hud__snapshot:not(.is-empty) {
   border-color: rgb(255 190 110 / 60%);
   text-decoration: line-through;
+}
+
+/* `Copy diff` (spec: `Proposed: copy a change to other snaps`). */
+.hud__snapshot-copy {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.hud__snapshot-copy[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent-snap) 75%, transparent);
+  background: color-mix(in srgb, var(--accent-snap) 22%, rgb(10 15 24 / 90%));
+}
+
+.hud__snap-copy {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--accent-snap) 40%, transparent);
+  border-radius: 8px;
+}
+
+.hud__snap-copy[hidden] {
+  display: none;
+}
+
+.hud__snap-copy-title {
+  margin: 0;
+  color: rgb(220 234 255 / 80%);
+  font-size: 13px;
+}
+
+.hud__snap-copy-list {
+  display: grid;
+  gap: 2px;
+}
+
+.hud__snap-copy-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 14px;
+}
+
+.hud__snap-copy-to,
+.hud__snap-copy-slots,
+.hud__snap-copy-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hud__snap-copy-to > span {
+  flex: 0 0 auto;
+  font-size: 13px;
+}
+
+.hud__snap-copy-slots {
+  flex: 1 1 auto;
+}
+
+.hud__snap-copy-slot {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud__snap-copy-slot.is-empty {
+  border-style: dashed;
+}
+
+.hud__snap-copy-slot[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent-snap) 75%, transparent);
+  background: color-mix(in srgb, var(--accent-snap) 30%, rgb(10 15 24 / 90%));
+  color: #fff3ea;
+}
+
+.hud__snap-copy-actions > .hud__button {
+  flex: 1 1 0;
 }
 
 /* Pinned slots (user request 2026-11-22, spec: Snap Panel): three clear

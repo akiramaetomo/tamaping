@@ -87,7 +87,8 @@ test('the pitch ratio slider is logarithmic, stops on the just intervals and nam
   // The default: C and E, half the loudness, sawtooth and square.
   assert.deepEqual(
     { ...DEFAULT_SPIN_SOUND_TUNING, choice: undefined },
-    { choice: undefined, marks: 120, wave1: 'sawtooth', wave2: 'square', ratio: 1.25, mix: 0.5, volume: 1 },
+    { choice: undefined, marks: 120, wave1: 'sawtooth', wave2: 'square', ratio: 1.25, mix: 0.5, volume: 1,
+      retrigger: false, pegs: 4, attackMs: 5, releaseMs: 300 },
   );
 });
 
@@ -107,9 +108,9 @@ test('the N slider runs 1 to 720 in whole marks, stops on the named choices and 
 test('the overlay line says the choice, N, the pitch and the tone', () => {
   const tuning = { ...DEFAULT_SPIN_SOUND_TUNING, choice: 'whirr', marks: 120 };
   assert.equal(spinSoundLine(tuning, 31),
-    'spin_sound=whirr N=120 f=592Hz wave=sawtooth+square ratio=1.250 mix=0.50');
+    'spin_sound=whirr N=120 f=592Hz wave=sawtooth+square ratio=1.250 mix=0.50 retrig=off');
   assert.equal(spinSoundLine(tuning, 0.2),
-    'spin_sound=whirr N=120 f=0Hz wave=sawtooth+square ratio=1.250 mix=0.50');
+    'spin_sound=whirr N=120 f=0Hz wave=sawtooth+square ratio=1.250 mix=0.50 retrig=off');
   assert.equal(spinSoundLine({ ...tuning, choice: 'off' }, 31), 'spin_sound=off');
 });
 
@@ -121,6 +122,7 @@ test('the main app starts with the soft Hum on (Sine + Sine) at +6 dB', () => {
   const tuning = spinSoundTuning(DEFAULT_SETTINGS);
   assert.deepEqual({ ...tuning, volume: undefined }, {
     choice: 'hum', marks: SPIN_SOUND_MARKS.hum, wave1: 'sine', wave2: 'sine', ratio: 1.25, mix: 0.5, volume: undefined,
+    retrigger: false, pegs: 4, attackMs: 5, releaseMs: 300,
   });
   near(tuning.volume, 10 ** (6 / 20), 1e-12, '+6 dB');
   assert.deepEqual(spinSoundDebugLines({ ...tuning, choice: 'off' }, 30, 0, null), []);
@@ -176,10 +178,10 @@ test('the main overlay shows the spin sound, its level and in stereo its pan, on
     ...DEFAULT_SETTINGS, audioSpinSound: 'whirr', audioSpinMarks: 120, audioSpinWave1: 'sawtooth', audioSpinWave2: 'square',
   });
   assert.deepEqual(spinSoundDebugLines(tuning, 31, 0.0156, null), [
-    'spin_sound=whirr N=120 f=592Hz wave=sawtooth+square ratio=1.250 mix=0.50 level=0.016',
+    'spin_sound=whirr N=120 f=592Hz wave=sawtooth+square ratio=1.250 mix=0.50 retrig=off level=0.016',
   ]);
   assert.deepEqual(spinSoundDebugLines(tuning, 31, 0.0156, -0.42), [
-    'spin_sound=whirr N=120 f=592Hz wave=sawtooth+square ratio=1.250 mix=0.50 level=0.016 pan=-0.42',
+    'spin_sound=whirr N=120 f=592Hz wave=sawtooth+square ratio=1.250 mix=0.50 retrig=off level=0.016 pan=-0.42',
   ]);
   assert.ok(spinSoundDebugLines(tuning, 31, 0.0156, -0.001)[0].endsWith(' pan=0.00'), 'no -0.00');
 });

@@ -29,6 +29,7 @@ import {
   type SpinSoundChoice,
   type SpinSoundTuning,
 } from '../audio/spinSound';
+import { clampAttackMs, clampPegs, clampReleaseMs } from '../audio/spinRetrigger';
 import { TORQUE_MAX, TORQUE_MIN } from '../sim/spinTurn';
 import { clampPressStrength, formatPressStrength } from '../sim/wallFriction';
 import { wallPressDebugLine } from '../app/debugPanel';
@@ -153,8 +154,9 @@ export function labChoiceFromUrl(search: string): LabChoice {
   };
 }
 
-// `?spinsound=hum&wave1=sawtooth&wave2=square&ratio=1.25&mix=0.5`; unknown
-// or missing values keep the Lab's start, numbers are held in range.
+// `?spinsound=hum&wave1=sawtooth&wave2=square&ratio=1.25&mix=0.5`, and
+// `Retrigger`: `?retrig=on&pegs=4&attack=5&release=300` (ms); unknown or
+// missing values keep the Lab's start, numbers are held in range.
 export function spinSoundFromUrl(params: URLSearchParams): SpinSoundTuning {
   const start = LAB_SPIN_SOUND;
   const choice = params.get('spinsound')?.trim();
@@ -170,6 +172,10 @@ export function spinSoundFromUrl(params: URLSearchParams): SpinSoundTuning {
   const ratio = number('ratio');
   const mix = number('mix');
   const n = number('n');
+  const pegs = number('pegs');
+  const attack = number('attack');
+  const release = number('release');
+  const retrig = params.get('retrig')?.trim();
   // `?n=` sets N (and names it when it is a named one); otherwise a named
   // `?spinsound=` brings its N.
   const named = SPIN_SOUND_CHOICES.includes(choice as SpinSoundChoice) ? (choice as SpinSoundChoice) : start.choice;
@@ -184,6 +190,10 @@ export function spinSoundFromUrl(params: URLSearchParams): SpinSoundTuning {
     ratio: ratio === null ? start.ratio : clampPitchRatio(ratio),
     mix: mix === null ? start.mix : Math.min(Math.max(mix, MIX_RANGE[0]), MIX_RANGE[1]),
     volume: start.volume,
+    retrigger: retrig === 'on' ? true : retrig === 'off' ? false : start.retrigger,
+    pegs: pegs === null ? start.pegs : clampPegs(pegs),
+    attackMs: attack === null ? start.attackMs : clampAttackMs(attack),
+    releaseMs: release === null ? start.releaseMs : clampReleaseMs(release),
   };
 }
 

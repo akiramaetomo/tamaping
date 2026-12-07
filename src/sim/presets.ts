@@ -131,6 +131,10 @@ export const PRESET_TUNING_KEYS = [
   'audioSpinWave2',
   'audioSpinRatio',
   'audioSpinMix',
+  'audioSpinRetrigger',
+  'audioSpinPegs',
+  'audioSpinAttackMs',
+  'audioSpinReleaseMs',
   'audioBallVolume',
   'audioParticleVolume',
   'audioSpinVolume',
@@ -699,6 +703,12 @@ export function normalizePresetSettings(value: unknown): PresetSettings {
     audioSpinWave2: oneOf(source.audioSpinWave2, AUDIO_WAVEFORMS) ?? base.audioSpinWave2,
     audioSpinRatio: rangeValue(source.audioSpinRatio, base.audioSpinRatio, SETTING_RANGES.audioSpinRatio),
     audioSpinMix: rangeValue(source.audioSpinMix, base.audioSpinMix, SETTING_RANGES.audioSpinMix),
+    // `Retrigger` (2026-12-08): presets from before it load it off, so they
+    // sound as before. `Pegs` is a whole number.
+    audioSpinRetrigger: booleanValue(source.audioSpinRetrigger, base.audioSpinRetrigger),
+    audioSpinPegs: Math.round(rangeValue(source.audioSpinPegs, base.audioSpinPegs, SETTING_RANGES.audioSpinPegs)),
+    audioSpinAttackMs: rangeValue(source.audioSpinAttackMs, base.audioSpinAttackMs, SETTING_RANGES.audioSpinAttackMs),
+    audioSpinReleaseMs: rangeValue(source.audioSpinReleaseMs, base.audioSpinReleaseMs, SETTING_RANGES.audioSpinReleaseMs),
     // `Volume` per voice (2026-12-05): presets from before it load the
     // defaults (0 dB; the spin sound +6 dB).
     audioBallVolume: volumeValue(source.audioBallVolume, base.audioBallVolume),

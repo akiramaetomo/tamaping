@@ -132,6 +132,11 @@ export const SETTING_RANGES = {
   audioSpinMarks: [1, 720],
   audioSpinRatio: [0.25, 4],
   audioSpinMix: [0, 1],
+  // `Retrigger` (spec `Proposed: retrigger the spin sound`): `Pegs`, plucks
+  // per turn; `Attack` and `Release` of each pluck, ms (`audio/spinRetrigger.ts`).
+  audioSpinPegs: [1, 60],
+  audioSpinAttackMs: [1, 200],
+  audioSpinReleaseMs: [10, 2000],
   // `Volume` of each voice, as a gain factor: 0 (`Off`) or -20 dB to +12 dB
   // (`sim/voiceVolume.ts`).
   audioVolume: [0, 10 ** (12 / 20)],
@@ -344,6 +349,13 @@ export type DotpingSettings = {
   audioSpinWave2: AudioWaveform;
   audioSpinRatio: number;
   audioSpinMix: number;
+  // `Retrigger` (2026-12-08): the spin voice plucked `audioSpinPegs` times
+  // per turn, each pluck rising in `audioSpinAttackMs` and dying away in
+  // `audioSpinReleaseMs`. Off by default and in every older preset.
+  audioSpinRetrigger: boolean;
+  audioSpinPegs: number;
+  audioSpinAttackMs: number;
+  audioSpinReleaseMs: number;
   // `Volume` of each voice (the last row of each Audio tab): a gain factor on
   // that voice alone, 1 = 0 dB = the loudness before the control, 0 = `Off`.
   // Stored in presets; old presets load 1.
@@ -466,6 +478,10 @@ export const DEFAULT_SETTINGS: DotpingSettings = {
   audioSpinWave2: 'sine',
   audioSpinRatio: 1.25,
   audioSpinMix: 0.5,
+  audioSpinRetrigger: false,
+  audioSpinPegs: 4,
+  audioSpinAttackMs: 5,
+  audioSpinReleaseMs: 300,
   audioBallVolume: 1,
   audioParticleVolume: 1,
   // +6 dB (user, 2026-12-05): the spin sound's base level is kept, so its

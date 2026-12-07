@@ -24,6 +24,19 @@ import {
   type SpinSoundChoice,
   type SpinSoundTuning,
 } from '../audio/spinSound';
+import {
+  ATTACK_SLIDER_MAX,
+  PEGS_SLIDER_MAX,
+  RELEASE_SLIDER_MAX,
+  attackFromSlider,
+  formatMs,
+  formatPegs,
+  pegsFromSlider,
+  releaseFromSlider,
+  sliderFromAttack,
+  sliderFromPegs,
+  sliderFromRelease,
+} from '../audio/spinRetrigger';
 import { BallPointers } from '../app/ballPointers';
 import { buildInfoLines, currentBuildInfo } from '../app/buildInfo';
 import { frameLoopErrorLines, spinInputLines, withFrameLoopError } from '../app/debugPanel';
@@ -265,7 +278,7 @@ export class SpinLabApp {
       labDifferenceLine(this.choice),
       ...(this.renderer?.ballSkinLabel ? [`ball_skin=${this.renderer.ballSkinLabel}`] : []),
       `sound=${this.choice.sound ? 'on' : 'off'} audio=${this.audio.contextState} voices=${this.audio.activeVoiceCount}`,
-      `${spinSoundLine(this.choice.spinSound, physics.overlayBallSpin)} ${spinSoundLevelText(this.audio.spinLevel, this.audio.spinPan)}`,
+      `${spinSoundLine(this.choice.spinSound, physics.overlayBallSpin, this.audio.retrigger)} ${spinSoundLevelText(this.audio.spinLevel, this.audio.spinPan)}`,
       `fps=${Math.round(this.fps)}`,
     ].join('\n');
     this.overlayEl.textContent = this.lastOverlayText;
@@ -399,6 +412,15 @@ export class SpinLabApp {
       this.updateSpinSound({ ratio: pitchRatioFromSlider(step) }));
     const mix = labSlider('Mix', MIX_SLIDER_MAX, (step) =>
       this.updateSpinSound({ mix: step / MIX_SLIDER_MAX }));
+    // `Retrigger` (spec `Proposed: retrigger the spin sound`).
+    const retrigger = labToggle('Retrigger', () =>
+      this.updateSpinSound({ retrigger: !this.choice.spinSound.retrigger }));
+    const pegs = labSlider('Pegs', PEGS_SLIDER_MAX, (step) =>
+      this.updateSpinSound({ pegs: pegsFromSlider(step) }));
+    const attack = labSlider('Attack', ATTACK_SLIDER_MAX, (step) =>
+      this.updateSpinSound({ attackMs: attackFromSlider(step) }));
+    const release = labSlider('Release', RELEASE_SLIDER_MAX, (step) =>
+      this.updateSpinSound({ releaseMs: releaseFromSlider(step) }));
 
     const motor = labToggle('Motor', () => this.update({ motor: !this.choice.motor }));
     const swerve = labToggle('Swerve', () => this.update({ swerve: !this.choice.swerve }));
@@ -433,6 +455,7 @@ export class SpinLabApp {
       group('Ball', size.wrap, damping.wrap, torque.wrap),
       group('Field', dots.wrap, swerve, wall),
       group('Sound', sound, spinSound.wrap, marks.wrap, wave1.wrap, wave2.wrap, ratio.wrap, mix.wrap),
+      group('Retrigger', retrigger, pegs.wrap, attack.wrap, release.wrap),
     );
     this.panelEl = panel;
     const settings = labToggle('Settings', () => this.setPanelOpen(panel.hidden));
@@ -476,6 +499,16 @@ export class SpinLabApp {
       ratio.output.textContent = formatPitchRatio(tuning.ratio);
       mix.input.value = String(Math.round(tuning.mix * MIX_SLIDER_MAX));
       mix.output.textContent = tuning.mix.toFixed(2);
+      retrigger.setAttribute('aria-pressed', String(tuning.retrigger));
+      pegs.input.value = String(sliderFromPegs(tuning.pegs));
+      pegs.output.textContent = formatPegs(tuning.pegs);
+      attack.input.value = String(sliderFromAttack(tuning.attackMs));
+      attack.output.textContent = formatMs(tuning.attackMs);
+      release.input.value = String(sliderFromRelease(tuning.releaseMs));
+      release.output.textContent = formatMs(tuning.releaseMs);
+      for (const item of [pegs, attack, release]) {
+        item.wrap.classList.toggle('is-disabled', !tuning.retrigger);
+      }
     };
     this.syncBar();
   }
