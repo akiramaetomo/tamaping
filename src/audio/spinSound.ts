@@ -13,6 +13,7 @@ import {
   DEFAULT_RELEASE_MS,
   RETRIGGER_PROCESSOR,
   retriggerRate,
+  type PluckMode,
   retriggerText,
   type RetriggerState,
   type RetriggerTuning,
@@ -209,7 +210,9 @@ export function formatPitchRatio(ratio: number): string {
 
 // The overlay's line: what is sounding now, then `Retrigger`
 // (`retrig=...`; `retriggerState` whether its worklet is loaded).
-export function spinSoundLine(tuning: SpinSoundTuning, spin: number, retriggerState: RetriggerState = 'ready'): string {
+export function spinSoundLine(
+  tuning: SpinSoundTuning, spin: number, retriggerState: RetriggerState = 'ready', pluck: PluckMode = 'peg',
+): string {
   if (tuning.choice === 'off') {
     return 'spin_sound=off';
   }
@@ -218,7 +221,7 @@ export function spinSoundLine(tuning: SpinSoundTuning, spin: number, retriggerSt
   const sounding = spinSoundLoudness(spin) > 0;
   return `spin_sound=${tuning.choice} N=${marks} f=${sounding ? Math.round(pitch) : 0}Hz`
     + ` wave=${tuning.wave1}+${tuning.wave2} ratio=${tuning.ratio.toFixed(3)} mix=${tuning.mix.toFixed(2)}`
-    + ` ${retriggerText(tuning, spin, retriggerState)}`;
+    + ` ${retriggerText(tuning, spin, retriggerState, pluck)}`;
 }
 
 // The overlay's tail after the line: the voice's gain now and, in stereo,
@@ -233,10 +236,11 @@ export function spinSoundLevelText(level: number, pan: number | null): string {
 // while the sound is on (the Lab always shows its line).
 export function spinSoundDebugLines(
   tuning: SpinSoundTuning, spin: number, level: number, pan: number | null, retriggerState: RetriggerState = 'ready',
+  pluck: PluckMode = 'peg',
 ): string[] {
   return tuning.choice === 'off'
     ? []
-    : [`${spinSoundLine(tuning, spin, retriggerState)} ${spinSoundLevelText(level, pan)}`];
+    : [`${spinSoundLine(tuning, spin, retriggerState, pluck)} ${spinSoundLevelText(level, pan)}`];
 }
 
 // The two running oscillators. Made when the sound starts, stopped when it is
@@ -246,6 +250,8 @@ export function spinSoundDebugLines(
 // With `retrigger` (its worklet loaded) both oscillators pass through one
 // more gain, whose gain is the pluck envelope (`spinRetrigger.ts`); the
 // envelope is 1 while `Retrigger` is off. Without it the graph is as before.
+// The plucks come from the Ball's angle (`pluck` `peg`): each update sends
+// it, unwrapped, to the worklet (spec `Proposed: pegs fixed on the Ball`).
 export class SpinVoice {
   private readonly oscillator1: OscillatorNode;
   private readonly oscillator2: OscillatorNode;
@@ -262,12 +268,18 @@ export class SpinVoice {
   // Where the Ball was last (-1 left wall .. 1 right wall, `impactPan`).
   place = 0;
   private placed = false;
+  // The Ball's angle as it turns, without the wrap at +-pi, and the last
+  // wrapped angle and time (s) it came from.
+  private turned = 0;
+  private lastAngle: number | null = null;
+  private lastTime = 0;
 
   constructor(
     private readonly context: AudioContext,
     destination: AudioNode,
     readonly stereo: boolean,
     readonly retrigger = false,
+    readonly pluck: PluckMode = 'peg',
   ) {
     this.oscillator1 = context.createOscillator();
     this.oscillator2 = context.createOscillator();
@@ -286,6 +298,7 @@ export class SpinVoice {
         numberOfInputs: 0,
         numberOfOutputs: 1,
         outputChannelCount: [1],
+        processorOptions: { pluck },
       });
       this.plucker.addEventListener('processorerror', () => {
         this.pluckFailed = true;
@@ -306,8 +319,9 @@ export class SpinVoice {
     return this.panner ? voicePan(this.place) : null;
   }
 
-  // `place`: where the Ball is across the table (`impactPan`).
-  update(spin: number, tuning: SpinSoundTuning, place: number) {
+  // `place`: where the Ball is across the table (`impactPan`); `angle`: the
+  // Ball's angle (rad, as drawn, wrapped at +-pi).
+  update(spin: number, tuning: SpinSoundTuning, place: number, angle = 0) {
     const now = this.context.currentTime;
     const marks = tuning.choice === 'off' ? 0 : tuning.marks;
     const loudness = marks > 0 ? spinSoundLoudness(spin) : 0;
@@ -339,6 +353,27 @@ export class SpinVoice {
     this.gain1.gain.setTargetAtTime(gain1, now, FOLLOW_SECONDS);
     this.gain2.gain.setTargetAtTime(gain2, now, FOLLOW_SECONDS);
     this.updatePlucks(spin, tuning, loudness > 0, now);
+    this.sendAngle(angle, spin, tuning.pegs);
+  }
+
+  // The angle's step since the last frame, taken as the one nearest to
+  // `spin` x the time, so a spin of more than half a turn a frame is not
+  // read backwards.
+  private sendAngle(angle: number, spin: number, pegs: number) {
+    if (!this.plucker || !Number.isFinite(angle)) {
+      return;
+    }
+    const time = performance.now() / 1000;
+    const frame = this.lastAngle === null ? 0 : Math.min(Math.max(time - this.lastTime, 0), 0.1);
+    if (this.lastAngle === null) {
+      this.turned = angle;
+    } else {
+      const step = angle - this.lastAngle;
+      this.turned += step + 2 * Math.PI * Math.round((spin * frame - step) / (2 * Math.PI));
+    }
+    this.lastAngle = angle;
+    this.lastTime = time;
+    this.plucker.port.postMessage({ angle: this.turned, pegs, frame });
   }
 
   // The pluck rate follows the spin as the pitch does; silent, it falls to 0

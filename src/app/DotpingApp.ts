@@ -1,5 +1,6 @@
 import { AudioEngine } from '../audio/audioEngine';
 import { spinSoundDebugLines, spinSoundTuning } from '../audio/spinSound';
+import { pluckModeFromParams } from '../audio/spinRetrigger';
 import { presetSwitchDebugLines, presetSwitchFromParams, presetSwitchRebuilds } from './presetSwitch';
 import {
   DEFAULT_AUDIO_OUTPUT,
@@ -305,6 +306,7 @@ export class DotpingApp {
 
   async start() {
     this.settings = settingsFromUrl(DEFAULT_SETTINGS, window.location.search);
+    this.audio.pluckMode = pluckModeFromParams(new URLSearchParams(window.location.search));
     const restored = this.beginWorkingStateRestore();
     if (restored) {
       const {
@@ -588,11 +590,12 @@ export class DotpingApp {
         this.audio.playImpacts(impacts);
         // The spin sound follows the spin read inside the physics step (a
         // direct Rapier read can trap on iPad WebKit), and in stereo the
-        // Ball's place in this frame's snapshot.
+        // Ball's place and angle (for the pegs) in this frame's snapshot.
         this.audio.playSpin(
           physics.overlayBallSpin,
           spinSoundTuning(this.settings),
           impactPan(snapshot.controlBall.x, snapshot.width),
+          snapshot.controlBall.angle,
         );
       });
       this.updateSoundUnlockButton(time);
@@ -2059,6 +2062,7 @@ export class DotpingApp {
         this.audio.spinLevel,
         this.audio.spinPan,
         this.audio.retrigger,
+        this.audio.pluckMode,
       ),
       ...lines.slice(1),
     ];

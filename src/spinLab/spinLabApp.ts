@@ -36,6 +36,7 @@ import {
   sliderFromAttack,
   sliderFromPegs,
   sliderFromRelease,
+  pluckModeFromParams,
 } from '../audio/spinRetrigger';
 import { BallPointers } from '../app/ballPointers';
 import { buildInfoLines, currentBuildInfo } from '../app/buildInfo';
@@ -130,6 +131,8 @@ export class SpinLabApp {
   ) {
     this.choice = labChoiceFromUrl(window.location.search);
     this.settings = labSettings(this.choice);
+    // `?pluck=rate`: 0.5.0's plucks, to compare (as in the main app).
+    this.audio.pluckMode = pluckModeFromParams(new URLSearchParams(window.location.search));
   }
 
   async start() {
@@ -227,7 +230,8 @@ export class SpinLabApp {
       renderer.render(snapshot);
       this.audio.playImpacts(impacts);
       this.audio.playSpin(
-        physics.overlayBallSpin, this.choice.spinSound, impactPan(snapshot.controlBall.x, snapshot.width));
+        physics.overlayBallSpin, this.choice.spinSound, impactPan(snapshot.controlBall.x, snapshot.width),
+        snapshot.controlBall.angle);
       this.updateOverlay();
     } catch (error) {
       this.pauseLoop(error);
@@ -278,7 +282,7 @@ export class SpinLabApp {
       labDifferenceLine(this.choice),
       ...(this.renderer?.ballSkinLabel ? [`ball_skin=${this.renderer.ballSkinLabel}`] : []),
       `sound=${this.choice.sound ? 'on' : 'off'} audio=${this.audio.contextState} voices=${this.audio.activeVoiceCount}`,
-      `${spinSoundLine(this.choice.spinSound, physics.overlayBallSpin, this.audio.retrigger)} ${spinSoundLevelText(this.audio.spinLevel, this.audio.spinPan)}`,
+      `${spinSoundLine(this.choice.spinSound, physics.overlayBallSpin, this.audio.retrigger, this.audio.pluckMode)} ${spinSoundLevelText(this.audio.spinLevel, this.audio.spinPan)}`,
       `fps=${Math.round(this.fps)}`,
     ].join('\n');
     this.overlayEl.textContent = this.lastOverlayText;

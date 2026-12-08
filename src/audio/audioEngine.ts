@@ -22,7 +22,7 @@ import {
   type AudioOutput,
 } from './stereoOutput';
 import { SpinVoice, type SpinSoundTuning } from './spinSound';
-import { loadRetriggerWorklet, type RetriggerState } from './spinRetrigger';
+import { loadRetriggerWorklet, type PluckMode, type RetriggerState } from './spinRetrigger';
 
 type AudioTuning = Pick<
   DotpingSettings,
@@ -217,6 +217,9 @@ export class AudioEngine {
   private get retriggerReady() {
     return this.retriggerState === 'ready';
   }
+  // What fires a pluck (`?pluck=rate` keeps 0.5.0's plucks); the app sets it
+  // from the URL.
+  pluckMode: PluckMode = 'peg';
 
   get activeVoiceCount() {
     return this.voices;
@@ -314,10 +317,11 @@ export class AudioEngine {
     }
   }
 
-  // The spin sound, once a frame: the Ball's spin (rad/s), the tuning and
-  // where the Ball is across the table (`impactPan`, used in stereo). It runs
-  // outside the impact voices' places, so impacts never cut it off.
-  playSpin(spin: number, tuning: SpinSoundTuning, place: number) {
+  // The spin sound, once a frame: the Ball's spin (rad/s), the tuning,
+  // where the Ball is across the table (`impactPan`, used in stereo) and its
+  // angle (rad, for the pegs). It runs outside the impact voices' places, so
+  // impacts never cut it off.
+  playSpin(spin: number, tuning: SpinSoundTuning, place: number, angle: number) {
     if (!this.enabled || tuning.choice === 'off') {
       this.stopSpin();
       return;
@@ -334,11 +338,12 @@ export class AudioEngine {
     if (this.spinVoice?.pluckFailed) {
       this.retriggerState = 'unavailable';
     }
-    if (this.spinVoice && (this.spinVoice.stereo !== stereo || this.spinVoice.retrigger !== this.retriggerReady)) {
+    if (this.spinVoice && (this.spinVoice.stereo !== stereo || this.spinVoice.retrigger !== this.retriggerReady
+      || this.spinVoice.pluck !== this.pluckMode)) {
       this.stopSpin();
     }
-    this.spinVoice ??= new SpinVoice(context, context.destination, stereo, this.retriggerReady);
-    this.spinVoice.update(spin, tuning, place);
+    this.spinVoice ??= new SpinVoice(context, context.destination, stereo, this.retriggerReady, this.pluckMode);
+    this.spinVoice.update(spin, tuning, place, angle);
   }
 
   // Whether `Retrigger` can pluck (its worklet loaded), for the overlay.
