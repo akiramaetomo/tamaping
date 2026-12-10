@@ -306,7 +306,9 @@ const BALL_CARD_PROBE = `(() => {
   const tops = [...effectRow.children].map((toggle) => Math.round(toggle.getBoundingClientRect().top));
   return {
     open: section.open,
-    mainLabels: [...card.children].filter((child) => child.classList.contains('hud__control'))
+    // The Skin line holds the Skin row and the colours beside it.
+    mainLabels: [...card.children].map((child) => child.classList.contains('hud__skin-main') ? child.firstElementChild : child)
+      .filter((child) => child.classList.contains('hud__control'))
       .map((child) => child.querySelector('label, span')?.textContent),
     effectLabels: [...effectRow.children].map((toggle) => toggle.textContent),
     effectRowOneLine: new Set(tops).size === 1,
@@ -421,7 +423,7 @@ async function runSettingsCards(page, url) {
 
   // `Skin` (spec `Proposed: tidy the Ball card, and a Skin choice`): Plain
   // and the marbles; on another shape than Circle the row says so.
-  const skinRow = `[...document.querySelectorAll('.hud__group--ball > .hud__control--select')]
+  const skinRow = `[...document.querySelectorAll('.hud__group--ball > .hud__skin-main > .hud__control--select')]
     .find((row) => row.textContent.startsWith('Skin'))`;
   const setSelect = (row, value) => `(() => {
     const select = ${row}.querySelector('select');
@@ -438,9 +440,10 @@ async function runSettingsCards(page, url) {
     };
   })()`;
   let skin = await page.evaluate(skinProbe);
-  check('Ball card: Skin offers Plain, Glass and the marbles, Plain by default, no note',
+  check('Ball card: Skin offers Plain, Glass, the marbles and the recipe skins, Plain by default, no note',
     skin.value === 'off' && skin.label === 'Skin'
-      && skin.options === "Plain,Glass,Swirl,Cat's eye,Onionskin,Strobe", JSON.stringify(skin));
+      && skin.options === "Plain,Glass,Swirl,Cat's eye,Onionskin,Granite,Marble stone,Pebble,Fur,Strobe",
+    JSON.stringify(skin));
   await page.evaluate(setSelect(skinRow, 'swirl'));
   await sleep(200);
   skin = await page.evaluate(skinProbe);
@@ -452,6 +455,25 @@ async function runSettingsCards(page, url) {
   await sleep(300);
   skin = await page.evaluate(skinProbe);
   check('Ball card: Swirl on Circle: no note', skin.label === 'Skin', skin.label);
+  // A recipe skin: own colours only; Gloss greyed with a note on Pebble.
+  const subLines = `(() => {
+    const color = document.querySelector('.hud__group--ball > .hud__skin-main > .hud__control--select + .hud__control--select select');
+    const gloss = document.querySelector('.hud__group--ball > .hud__skin-sub .hud__toggle');
+    return {
+      color: color?.value, colorDisabled: color?.disabled,
+      gloss: gloss?.textContent, glossDisabled: gloss?.querySelector('input').disabled,
+    };
+  })()`;
+  await page.evaluate(setSelect(skinRow, 'granite'));
+  await sleep(1500);
+  let lines = await page.evaluate(subLines);
+  check('Ball card: Granite: own colours, greyed; Gloss free',
+    lines.color === 'own' && lines.colorDisabled && lines.gloss === 'Gloss' && !lines.glossDisabled, JSON.stringify(lines));
+  await page.evaluate(setSelect(skinRow, 'pebble'));
+  await sleep(1500);
+  lines = await page.evaluate(subLines);
+  check('Ball card: Pebble: Gloss greyed with a note',
+    lines.gloss === 'Gloss · no gloss' && lines.glossDisabled, JSON.stringify(lines));
   await page.evaluate(setSelect(skinRow, 'off'));
   await page.evaluate(setSelect(shapeRow, 'sparkle'));
 
@@ -1627,7 +1649,22 @@ async function runSpinSound(page, url) {
     await sleep(300);
     const sweep = await page.evaluate(AUDIO_VALUE_SWEEP);
     check(`${label}: every Audio value text stays on one line in its column over the slider's range`,
-      sweep.rows === 15 && sweep.bad.length === 0, JSON.stringify(sweep));
+      sweep.rows === 17 && sweep.bad.length === 0, JSON.stringify(sweep));
+    // The impact voices' `Attack` and `Release` (2026-12-11, `Release` was
+    // `Sound Len.`): Attack 1 ms by default (the attack before the control).
+    const impact = await page.evaluate(`(() => {
+      const card = document.querySelector('.hud__group--audio');
+      return ['ball', 'particle'].map((id) => {
+        card.querySelector('.hud__audio-tab[data-audio-panel="' + id + '"]').click();
+        const panel = card.querySelector('.hud__audio-panel[data-audio-panel="' + id + '"]');
+        const rows = [...panel.querySelectorAll('.hud__control')];
+        const attack = rows.find((row) => row.querySelector('span').textContent === 'Attack');
+        return rows.map((row) => row.querySelector('span').textContent).join() + ' '
+          + (attack?.querySelector('.hud__value')?.textContent ?? '');
+      });
+    })()`);
+    check(`${label}: Ball and Particle tabs: Wave, Pitch, Spread, Attack, Release, Volume; Attack 1 ms`,
+      impact.every((text) => text === 'Wave,Pitch,Spread,Attack,Release,Volume 1 ms'), JSON.stringify(impact));
     check(`${label}: Wave 1 and Wave 2 side by side on one row, each select whole`,
       sweep.waves === 2 && sweep.waveRows === 1 && sweep.fit, JSON.stringify(sweep));
   }
@@ -1936,6 +1973,7 @@ const SPIN_CARD_PROBE = `(() => {
     ballMotion: subgroups('[data-section="ball.details"] .hud__subgroup')[0]?.rows ?? [],
     particleMotion: subgroups('[data-section="particles.details"] .hud__subgroup')[0]?.rows ?? [],
     particleMain: [...document.querySelector('.hud__group--particles').children]
+      .map((child) => child.classList.contains('hud__skin-main') ? child.firstElementChild : child)
       .filter((child) => child.classList.contains('hud__control'))
       .map((child) => child.querySelector('label, span')?.textContent),
     scrollWidth: document.documentElement.scrollWidth,
@@ -1959,13 +1997,66 @@ async function runSpinCard(page, url) {
       probe.ballMotion.join() === 'Ball mode,Damping'
         && probe.particleMotion.join() === 'Damping',
       JSON.stringify({ ball: probe.ballMotion, particles: probe.particleMotion }));
-    check(`${label}: Particles main rows are Count, Size, Weight, Color, Skin, Shape`,
-      probe.particleMain.join() === 'Count,Size,Weight,Color,Skin,Shape', probe.particleMain.join());
+    check(`${label}: Particles main rows are Count, Size, Size spread, Weight, Color, Skin, Shape`,
+      probe.particleMain.join() === 'Count,Size,Size spread,Weight,Color,Skin,Shape', probe.particleMain.join());
+    // `Size spread` (2026-12-11): the value text on one line over the whole
+    // slider (measured against the column), `×2.00` at the end, and the
+    // overlay names the spread.
+    // On the Particles tab, so the row is laid out and measured.
+    await page.evaluate(`(() => {
+      const tab = document.querySelector('.hud__tab[data-tab="particles"]');
+      tab.scrollIntoView({ inline: 'center', block: 'nearest' });
+      tab.click();
+    })()`);
+    await sleep(100);
+    const spread = await page.evaluate(`(() => {
+      const row = [...document.querySelectorAll('.hud__group--particles > .hud__control')]
+        .find((control) => control.querySelector('span')?.textContent === 'Size spread');
+      const input = row.querySelector('input[type="range"]');
+      const value = row.querySelector('.hud__value');
+      const line = parseFloat(getComputedStyle(value).lineHeight) || 20;
+      // The value column's own width (the grid track), not the value box: a
+      // grid item grows past its track to hold its text (2026-12-11: the
+      // text ran two characters past the column on iPad and PC while the
+      // box test passed).
+      const track = parseFloat(getComputedStyle(row).gridTemplateColumns.split(' ').pop());
+      const textWidth = () => {
+        const range = document.createRange();
+        range.selectNodeContents(value);
+        return range.getBoundingClientRect().width;
+      };
+      const bad = [];
+      let widest = 0;
+      for (let step = Number(input.min); step <= Number(input.max) + 1e-9; step += Number(input.step)) {
+        input.value = String(step);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        const box = value.getBoundingClientRect();
+        widest = Math.max(widest, textWidth());
+        if (value.scrollWidth > value.clientWidth + 1 || box.height > line * 1.5
+          || box.right > row.getBoundingClientRect().right + 1 || textWidth() > track + 1) {
+          bad.push(value.textContent);
+        }
+      }
+      return { end: value.textContent, bad, track, widest: Math.round(widest) };
+    })()`);
+    await sleep(400);
+    const spreadLine = (await page.evaluate(`document.querySelector('.debug')?.textContent ?? ''`))
+      .split('\n').find((line) => line.includes('size_spread=')) ?? '';
+    await page.evaluate(`(() => {
+      const row = [...document.querySelectorAll('.hud__group--particles > .hud__control')]
+        .find((control) => control.querySelector('span')?.textContent === 'Size spread');
+      const input = row.querySelector('input[type="range"]');
+      input.value = '0';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    check(`${label}: Size spread reads ×2.00 at the end, inside its column over the whole slider; the overlay names it`,
+      spread.end === '×2.00' && spread.bad.length === 0 && spreadLine.includes('size_spread=1.00 r='),
+      JSON.stringify({ ...spread, spreadLine }));
     // The Ball card's `Skin` draws the marble (spec `Proposed: tidy the Ball
     // card, and a Skin choice`); the overlay says which.
     const skinOverlay = async (value) => {
       await page.evaluate(`(() => {
-        const select = [...document.querySelectorAll('.hud__group--ball > .hud__control--select')]
+        const select = [...document.querySelectorAll('.hud__group--ball > .hud__skin-main > .hud__control--select')]
           .find((row) => row.textContent.startsWith('Skin')).querySelector('select');
         select.value = '${value}';
         select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -1985,19 +2076,24 @@ async function runSpinCard(page, url) {
 
 // The Ball card's `Skin` rows, as on the Particles card (spec `Proposed: one
 // skin vocabulary for the Ball and the dots`): `Palette colors` draws the
-// simple design tinted by the Ball's colour, `Marble colors` the detailed
+// simple design tinted by the Ball's colour, `Own colors` the detailed
 // marble; `Gloss` off names itself on the overlay; `Glass` shows only
-// `Palette colors`, `Strobe` only `Marble colors`; `Rim` greys out under a
+// `Palette colors`, `Strobe` only `Own colors`; `Rim` greys out under a
 // drawn skin.
 const BALL_SKIN_PROBE = `(() => {
   const card = document.querySelector('.hud__group--ball');
-  const skin = [...card.querySelectorAll(':scope > .hud__control--select')]
-    .find((row) => row.querySelector('span')?.textContent.startsWith('Skin'));
-  const color = card.querySelector(':scope > .hud__skin-sub > .hud__control--select');
+  const skin = card.querySelector(':scope > .hud__skin-main > .hud__control--select:first-child');
+  const color = card.querySelector(':scope > .hud__skin-main > .hud__control--select + .hud__control--select');
   const gloss = card.querySelector(':scope > .hud__skin-sub > .hud__toggle');
   const rim = [...card.querySelectorAll('[data-section="ball.details"] .hud__toggle')]
     .find((row) => row.textContent.trim() === 'Rim');
-  const left = (row) => Math.round(row?.querySelector('select, input')?.getBoundingClientRect().left ?? -1);
+  const besideAndUnder = (skin, color, gloss) => {
+    const a = skin?.querySelector('select')?.getBoundingClientRect();
+    const b = color?.querySelector('select')?.getBoundingClientRect();
+    const g = gloss?.getBoundingClientRect();
+    return Boolean(a && b && g) && a.width > 0 && Math.abs(a.top - b.top) < 1 && b.left >= a.right
+      && Math.abs(g.left - a.left) <= 6 && g.top >= a.bottom - 1;
+  };
   const overlay = (document.querySelector('.debug')?.textContent ?? '')
     .split('\\n').filter((line) => line.startsWith('ball_skin=')).join();
   return {
@@ -2006,7 +2102,7 @@ const BALL_SKIN_PROBE = `(() => {
       options: [...color.querySelectorAll('option')].map((o) => o.textContent).join() },
     gloss: gloss && { checked: gloss.querySelector('input').checked, disabled: gloss.querySelector('input').disabled },
     rimDisabled: rim?.querySelector('input')?.disabled ?? null,
-    aligned: left(skin) > 0 && left(skin) === left(color),
+    aligned: besideAndUnder(skin, color, gloss),
     overlay,
   };
 })()`;
@@ -2015,9 +2111,8 @@ async function checkBallSkinRows(page, label) {
   const set = (which, value) => page.evaluate(`(() => {
     const card = document.querySelector('.hud__group--ball');
     const row = '${which}' === 'color'
-      ? card.querySelector(':scope > .hud__skin-sub > .hud__control--select')
-      : [...card.querySelectorAll(':scope > .hud__control--select')]
-        .find((item) => item.querySelector('span')?.textContent.startsWith('Skin'));
+      ? card.querySelector(':scope > .hud__skin-main > .hud__control--select + .hud__control--select')
+      : card.querySelector(':scope > .hud__skin-main > .hud__control--select:first-child');
     const select = row.querySelector('select');
     select.value = '${value}';
     select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -2044,8 +2139,8 @@ async function checkBallSkinRows(page, label) {
   const strobe = await probe();
   await set('skin', 'onionskin');
   const onionskin = await probe();
-  check(`${label}: Ball Skin rows as on the Particles card: Marble colors by default, Palette colors draws the simple design, Gloss, one-way designs, Rim greyed`,
-    plain.aligned && plain.color?.options === 'Palette colors,Marble colors'
+  check(`${label}: Ball Skin rows as on the Particles card: Own colors by default, Palette colors draws the simple design, Gloss, one-way designs, Rim greyed`,
+    plain.aligned && plain.color?.options === 'Palette colors,Own colors'
       && plain.color.value === 'own' && plain.color.disabled && plain.gloss?.disabled && plain.rimDisabled === false
       && plain.overlay === ''
       && marble.overlay.startsWith('ball_skin=marble:swirl') && !marble.color.disabled && marble.rimDisabled === true
@@ -2061,7 +2156,7 @@ async function checkBallSkinRows(page, label) {
   await clickGloss();
   await set('skin', 'off');
   const back = await probe();
-  check(`${label}: Ball Skin back to Plain, Marble colors, gloss on`,
+  check(`${label}: Ball Skin back to Plain, Own colors, gloss on`,
     back.overlay === '' && back.color.value === 'own' && back.gloss.checked, JSON.stringify(back));
   await page.evaluate(`document.querySelector('.hud__tab[data-tab="spin"]').click()`);
 }
@@ -2075,10 +2170,16 @@ const PARTICLE_SKIN_PROBE = `(() => {
   const card = document.querySelector('.hud__group--particles');
   const rowOf = (selector, start) => [...card.querySelectorAll(selector)]
     .find((row) => row.querySelector('span, label')?.textContent.startsWith(start));
-  const skin = rowOf(':scope > .hud__control--select', 'Skin');
-  const color = card.querySelector(':scope > .hud__skin-sub > .hud__control--select');
+  const skin = card.querySelector(':scope > .hud__skin-main > .hud__control--select:first-child');
+  const color = card.querySelector(':scope > .hud__skin-main > .hud__control--select + .hud__control--select');
   const gloss = card.querySelector(':scope > .hud__skin-sub > .hud__toggle');
-  const left = (row) => Math.round(row?.querySelector('select, input')?.getBoundingClientRect().left ?? -1);
+  const besideAndUnder = (skin, color, gloss) => {
+    const a = skin?.querySelector('select')?.getBoundingClientRect();
+    const b = color?.querySelector('select')?.getBoundingClientRect();
+    const g = gloss?.getBoundingClientRect();
+    return Boolean(a && b && g) && a.width > 0 && Math.abs(a.top - b.top) < 1 && b.left >= a.right
+      && Math.abs(g.left - a.left) <= 6 && g.top >= a.bottom - 1;
+  };
   const rim = rowOf('[data-section="particles.details"] .hud__control', 'Rim %');
   const overlay = (document.querySelector('.debug')?.textContent ?? '')
     .split('\\n').filter((line) => line.startsWith('particle_skin=')).join();
@@ -2090,8 +2191,8 @@ const PARTICLE_SKIN_PROBE = `(() => {
       options: [...color.querySelectorAll('option')].map((o) => o.textContent).join() },
     gloss: gloss && { checked: gloss.querySelector('input').checked, disabled: gloss.querySelector('input').disabled },
     rimDisabled: rim?.querySelector('input')?.disabled ?? null,
-    // The design's and the colours' selects line up.
-    aligned: left(skin) > 0 && left(skin) === left(color),
+    // The colours' select beside the design's, Gloss under the design's.
+    aligned: besideAndUnder(skin, color, gloss),
     overlay,
   };
 })()`;
@@ -2100,7 +2201,7 @@ async function checkParticleSkinRows(page, label) {
   const set = (start, value) => page.evaluate(`(() => {
     const card = document.querySelector('.hud__group--particles');
     const row = '${start}' === 'Skin color'
-      ? card.querySelector(':scope > .hud__skin-sub > .hud__control--select')
+      ? card.querySelector(':scope > .hud__skin-main > .hud__control--select + .hud__control--select')
       : [...card.querySelectorAll('.hud__control--select')]
         .find((item) => item.querySelector('span')?.textContent.startsWith('${start}'));
     const select = row.querySelector('select');
@@ -2118,11 +2219,11 @@ async function checkParticleSkinRows(page, label) {
   // tab row can sit under the close button, so the tab is clicked in code.)
   await page.evaluate(`document.querySelector('.hud__tab[data-tab="particles"]').click()`);
   const plain = await probe();
-  check(`${label}: Particles Skin offers Plain and three marbles; its colours and Gloss sit under it, greyed while Plain`,
+  check(`${label}: Particles Skin offers the Ball's skins; its colours and Gloss sit under it, greyed while Plain`,
     plain.skin?.value === 'off' && plain.skin.label === 'Skin'
-      && plain.skin.options === "Plain,Glass,Swirl,Cat's eye,Onionskin,Strobe" && plain.aligned
+      && plain.skin.options === "Plain,Glass,Swirl,Cat's eye,Onionskin,Granite,Marble stone,Pebble,Fur,Strobe" && plain.aligned
       && plain.color?.value === 'tint' && plain.color.disabled && plain.color.label === ''
-      && plain.color.options === 'Palette colors,Marble colors'
+      && plain.color.options === 'Palette colors,Own colors'
       && plain.gloss?.checked === true && plain.gloss.disabled
       && plain.rimDisabled === false && plain.overlay === '',
     JSON.stringify(plain));
@@ -2530,6 +2631,20 @@ async function main() {
         && texels(skinLines.swirl) > texels(skinLines.benchL)
         && skinLines.off === '',
       JSON.stringify(skinLines));
+    // Recipe skins on the dots (spec `Proposed: recipe skins on the dots`):
+    // several stones, a fixed draw with `?pseed=`, a new draw on each load
+    // without it.
+    const recipeLines = {
+      fixed: await particleSkinLine('debug=1&fx=marbles&pskin=granite&pseed=7'),
+      first: await particleSkinLine('debug=1&fx=crowd&pskin=pebble'),
+      second: await particleSkinLine('debug=1&fx=crowd&pskin=pebble'),
+    };
+    const seedOf = (line) => /seed=(\d+)/.exec(line)?.[1] ?? null;
+    check('?pskin=<recipe>: the dots show several stones; ?pseed= fixes the draw, a new load draws anew',
+      /^particle_skin=recipe:granite variants=8 seed=7 texels=\d+ paint=\d+ms$/.test(recipeLines.fixed)
+        && /^particle_skin=recipe:pebble variants=8 seed=\d+ texels=\d+ paint=\d+ms$/.test(recipeLines.first)
+        && seedOf(recipeLines.first) !== null && seedOf(recipeLines.first) !== seedOf(recipeLines.second),
+      JSON.stringify(recipeLines));
     check('no page exceptions or console errors', pageErrors.length === 0, pageErrors.slice(0, 3).join(' | '));
   } catch (error) {
     check('smoke run completed', false, error instanceof Error ? error.message : String(error));

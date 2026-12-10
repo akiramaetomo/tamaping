@@ -1,4 +1,4 @@
-import { CanvasSource, Container, Particle, ParticleContainer, Sprite, Texture } from 'pixi.js';
+import { CanvasSource, Container, Particle, ParticleContainer, Rectangle, Sprite, Texture } from 'pixi.js';
 import {
   RAY_TEXTURE_RADIUS,
   TRAIL_HEAD_RADIUS,
@@ -44,6 +44,8 @@ import {
   dotMarbleTextureSize,
 } from './dotMarble';
 import type { SkinPixels } from './skinPaint';
+import { RECIPE_SKIN_NAMES, type RecipeSkinName } from './recipeSkin';
+import { type DotRecipeAtlas, dotLook, dotRecipePictures, newDotSkinSeed } from './dotRecipeSkin';
 import type { BodyShape, RayDrawing, ShapeTurn } from '../sim/settings';
 
 // `sparkle` hides the body batch and draws an additive X per dot instead.
@@ -145,12 +147,21 @@ export class SpriteParticleLayer {
   // on the Ball. Created on first use; a new design repaints the same
   // textures in place (see setRimWidth).
   private skin: DotSkinLayers | null = null;
-  private skinName: DotMarbleName | null = null;
+  private skinName: DotSkinName | null = null;
+  // A recipe skin's draw (`dotRecipeSkin.ts`): which dot shows which stone.
+  // Drawn anew when the skin is drawn fresh, unless fixed (`?pseed=`).
+  private skinSeed = newDotSkinSeed();
+  private fixedSkinSeed: number | null = null;
+  // How long the last painting took, for the overlay (`paint=`).
+  private skinPaintMs = 0;
   private skinColor: DotMarbleColor = 'tint';
   private skinGloss = true;
   // The texels across the pictures are painted at, chosen from the size the
   // dots are drawn (`dotMarbleTextureSize`).
   private skinSize = DOT_MARBLE_TEXTURE_SIZE;
+  // The largest dot radius this frame (`Size spread`); the skin is painted
+  // for it, so dots of many sizes do not repaint it. 0: each dot's own.
+  private skinRadius = 0;
 
   constructor(rimWidthPercent: number, readonly rayDrawing: RayDrawing = 'mesh') {
     this.rimWidthPercent = rimWidthPercent;
@@ -292,11 +303,15 @@ export class SpriteParticleLayer {
     }
   }
 
-  // `name` null: today's dots. `gloss` false leaves out the highlight.
-  setSkin(name: DotMarbleName | null, wanted: DotMarbleColor, gloss = true) {
-    const color = name ? dotMarbleColorFor(name, wanted) : wanted;
+  // `name` null: today's dots. `gloss` false leaves out the highlight. A
+  // recipe skin chosen anew (another design before) is a fresh draw.
+  setSkin(name: DotSkinName | null, wanted: DotMarbleColor, gloss = true) {
+    const color = !name ? wanted : isRecipeSkinName(name) ? 'own' : dotMarbleColorFor(name, wanted);
     if (name === this.skinName && color === this.skinColor && gloss === this.skinGloss) {
       return;
+    }
+    if (name !== this.skinName) {
+      this.skinSeed = this.fixedSkinSeed ?? newDotSkinSeed();
     }
     this.skinName = name;
     this.skinColor = color;
@@ -305,10 +320,33 @@ export class SpriteParticleLayer {
     this.updateBodyViews();
   }
 
+  // A new draw of which dot shows which stone (a preset opened); `fixed`
+  // (`?pseed=`) keeps one draw for checks. Nothing to draw anew on a
+  // design without variants.
+  drawSkinAnew() {
+    this.skinSeed = this.fixedSkinSeed ?? newDotSkinSeed();
+    if (this.skinName && isRecipeSkinName(this.skinName)) {
+      this.paintSkin();
+    }
+  }
+
+  fixSkinSeed(seed: number | null) {
+    this.fixedSkinSeed = seed;
+    if (seed !== null && seed !== this.skinSeed) {
+      this.drawSkinAnew();
+    }
+  }
+
   // Paints the current design at `skinSize`, into the same textures once
   // they exist (see setRimWidth for why they are not replaced).
   private paintSkin() {
     if (!this.skinName) {
+      return;
+    }
+    const started = performance.now();
+    if (isRecipeSkinName(this.skinName)) {
+      this.paintRecipeSkin(this.skinName);
+      this.skinPaintMs = performance.now() - started;
       return;
     }
     const pictures = dotMarblePictures(this.skinName, this.skinColor, this.skinSize, this.skinGloss);
@@ -322,6 +360,46 @@ export class SpriteParticleLayer {
       this.skin = this.createSkinLayers(skinPicture(pictures.pattern), skinPicture(milk), skinPicture(pictures.light));
     }
     this.skin.hasMilk = pictures.milk !== null;
+    this.setStones(this.skin, null);
+    this.skinPaintMs = performance.now() - started;
+  }
+
+  // A recipe: the stones side by side in the pattern's picture, each dot
+  // showing one through its own frame; no milk.
+  private paintRecipeSkin(name: RecipeSkinName) {
+    const pictures = dotRecipePictures(name, this.skinSize, this.skinSeed, this.skinGloss);
+    const atlas = pictures.pattern;
+    const clear = clearPicture(this.skinSize, pictures.light.discRadius);
+    if (this.skin) {
+      repaintAtlas(this.skin.pattern, atlas);
+      repaint(this.skin.milk, clear);
+      repaint(this.skin.light, pictures.light);
+    } else {
+      const pattern = skinPicture(clear);
+      repaintAtlas(pattern, atlas);
+      this.skin = this.createSkinLayers(pattern, skinPicture(clear), skinPicture(pictures.light));
+    }
+    this.skin.hasMilk = false;
+    this.setStones(this.skin, atlas);
+  }
+
+  // The frames of the stones in the pattern's picture (null: one picture
+  // for all dots). The dots take their frames again on the next frame.
+  private setStones(skin: DotSkinLayers, atlas: DotRecipeAtlas | null) {
+    for (const frame of skin.stones ?? []) {
+      frame.destroy(false);
+    }
+    skin.stones = atlas
+      ? Array.from({ length: atlas.count }, (_, index) => new Texture({
+        source: skin.pattern.texture.source,
+        frame: new Rectangle((index % atlas.columns) * atlas.cell, Math.floor(index / atlas.columns) * atlas.cell, atlas.cell, atlas.cell),
+      }))
+      : null;
+    skin.stoneDiscRadius = atlas?.discRadius ?? 0;
+    for (const particle of skin.patterns.particleChildren) {
+      particle.texture = skin.pattern.texture;
+    }
+    skin.patterns.update();
   }
 
   // For the debug overlay: `<design>:<tint|own>`, or null while off.
@@ -329,7 +407,11 @@ export class SpriteParticleLayer {
     if (!this.skinName) {
       return null;
     }
-    const label = `${this.skinName}:${this.skinColor}${this.skinGloss ? '' : ' gloss=off'} texels=${this.skinSize}`;
+    const gloss = this.skinGloss ? '' : ' gloss=off';
+    const stones = this.skin?.stones;
+    const label = stones
+      ? `recipe:${this.skinName}${gloss} variants=${stones.length} seed=${this.skinSeed} texels=${this.skinSize} paint=${Math.round(this.skinPaintMs)}ms`
+      : `${this.skinName}:${this.skinColor}${gloss} texels=${this.skinSize}`;
     return this.shape === 'circle' ? label : `${label} (not drawn: ${this.shape})`;
   }
 
@@ -354,6 +436,8 @@ export class SpriteParticleLayer {
         texture: light.texture,
         dynamicProperties: { ...EFFECT_PROPERTIES, rotation: false },
       }),
+      stones: null,
+      stoneDiscRadius: 0,
     };
     const at = this.view.getChildIndex(this.body) + 1;
     this.view.addChildAt(layers.patterns, at);
@@ -417,6 +501,11 @@ export class SpriteParticleLayer {
   // Device pixels per world unit (view scale times renderer resolution).
   setPixelScale(pixelsPerUnit: number) {
     this.pixelsPerUnit = pixelsPerUnit;
+  }
+
+  // The largest dot radius this frame, for the skin's painted size.
+  setSkinRadius(radius: number) {
+    this.skinRadius = radius > 0 ? radius : 0;
   }
 
   // Rays fill this frame in device pixels: what was drawn, and what square
@@ -614,9 +703,9 @@ export class SpriteParticleLayer {
       return;
     }
     if (this.skin && this.skinActive) {
-      // All dots share one radius, so this repaints at most once a frame,
-      // and only when Size or the view scale crosses a step.
-      const size = dotMarbleTextureSize(2 * radius * this.pixelsPerUnit);
+      // Painted for the largest dot, so this repaints at most once a frame,
+      // and only when Size, Size spread or the view scale crosses a step.
+      const size = dotMarbleTextureSize(2 * (this.skinRadius || radius) * this.pixelsPerUnit);
       if (size !== this.skinSize) {
         this.skinSize = size;
         this.paintSkin();
@@ -652,20 +741,43 @@ export class SpriteParticleLayer {
   ) {
     const white = particleColor(0xffffff, alpha);
     const pattern = effectParticle(skin.patterns, index, skin.pattern.texture, 0.5);
-    const scale = radius / skin.pattern.discRadius;
-    pattern.x = x;
-    pattern.y = y;
-    pattern.rotation = angle;
-    pattern.scaleX = scale;
-    pattern.scaleY = scale;
-    pattern.color = this.skinColor === 'tint' ? packed : white;
+    if (skin.stones) {
+      // A recipe: this dot's own stone, turned and perhaps mirrored. Frames
+      // are static in the batch, so a changed one is uploaded once.
+      const look = dotLook(this.skinSeed, index, skin.stones.length);
+      const stone = skin.stones[look.variant];
+      if (pattern.texture !== stone) {
+        pattern.texture = stone;
+        skin.patterns.update();
+      }
+      const scale = radius / skin.stoneDiscRadius;
+      pattern.x = x;
+      pattern.y = y;
+      pattern.rotation = angle + look.turn;
+      pattern.scaleX = look.mirror ? -scale : scale;
+      pattern.scaleY = scale;
+      pattern.color = white;
+    } else {
+      if (pattern.texture !== skin.pattern.texture) {
+        pattern.texture = skin.pattern.texture;
+        skin.patterns.update();
+      }
+      const scale = radius / skin.pattern.discRadius;
+      pattern.x = x;
+      pattern.y = y;
+      pattern.rotation = angle;
+      pattern.scaleX = scale;
+      pattern.scaleY = scale;
+      pattern.color = this.skinColor === 'tint' ? packed : white;
+    }
     if (skin.hasMilk) {
       const milk = effectParticle(skin.milks, index, skin.milk.texture, 0.5);
       milk.x = x;
       milk.y = y;
+      const milkScale = radius / skin.milk.discRadius;
       milk.rotation = angle;
-      milk.scaleX = scale;
-      milk.scaleY = scale;
+      milk.scaleX = milkScale;
+      milk.scaleY = milkScale;
       milk.color = white;
     }
     const light = effectParticle(skin.lights, index, skin.light.texture, 0.5);
@@ -793,6 +905,9 @@ export class SpriteParticleLayer {
     this.trailTexture.destroy(true);
     this.rayTexture.destroy(true);
     this.sparkleTexture.destroy(true);
+    for (const frame of this.skin?.stones ?? []) {
+      frame.destroy(false);
+    }
     this.skin?.pattern.texture.destroy(true);
     this.skin?.milk.texture.destroy(true);
     this.skin?.light.texture.destroy(true);
@@ -807,6 +922,9 @@ function bodyRadiusTexels(shape: ParticleShape) {
 
 // `milk`: white over the tinted pattern, turning with it (`dotMarble.ts`);
 // drawn only while the design has it (`hasMilk`).
+// `stones`: for a recipe skin, the frames of its stones in `pattern`'s
+// picture (an atlas), each disc `stoneDiscRadius` texels in radius; null
+// for a design drawn from one picture.
 type DotSkinLayers = {
   pattern: SkinPicture;
   milk: SkinPicture;
@@ -815,7 +933,16 @@ type DotSkinLayers = {
   patterns: ParticleContainer<Particle>;
   milks: ParticleContainer<Particle>;
   lights: ParticleContainer<Particle>;
+  stones: Texture[] | null;
+  stoneDiscRadius: number;
 };
+
+// The designs the dots can show: the simple marbles and the recipe skins.
+export type DotSkinName = DotMarbleName | RecipeSkinName;
+
+function isRecipeSkinName(name: DotSkinName): name is RecipeSkinName {
+  return (RECIPE_SKIN_NAMES as readonly string[]).includes(name);
+}
 
 // A fully clear picture, for the milk of a design without it.
 function clearPicture(size: number, discRadius: number): SkinPixels {
@@ -830,6 +957,17 @@ function repaint(picture: SkinPicture, pixels: SkinPixels) {
   const canvas = source.resource as HTMLCanvasElement;
   canvas.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(pixels.rgba), pixels.size, pixels.size), 0, 0);
   picture.discRadius = pixels.discRadius;
+  source.update();
+}
+
+// The same for the stones of a recipe skin: a picture that need not be
+// square.
+function repaintAtlas(picture: SkinPicture, atlas: DotRecipeAtlas) {
+  const source = picture.texture.source;
+  source.resize(atlas.width, atlas.height, 1);
+  const canvas = source.resource as HTMLCanvasElement;
+  canvas.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(atlas.rgba), atlas.width, atlas.height), 0, 0);
+  picture.discRadius = atlas.discRadius;
   source.update();
 }
 

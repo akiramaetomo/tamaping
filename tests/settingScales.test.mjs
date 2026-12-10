@@ -141,7 +141,7 @@ test('slider ends match the shared setting ranges', async () => {
     [controlBallSizeFromSlider, LOG_UI_MAX, SETTING_RANGES.controlBallRadius],
     [audioFrequencyFromSlider, AUDIO_UI_MAX, SETTING_RANGES.audioFrequencyHz],
     [audioSpreadFromSlider, AUDIO_UI_MAX, SETTING_RANGES.audioFrequencySpread],
-    [audioDurationFromSlider, AUDIO_UI_MAX, SETTING_RANGES.audioDurationMs],
+    [audioDurationFromSlider, AUDIO_UI_MAX, SETTING_RANGES.audioReleaseMs],
   ];
   for (const [fromSlider, uiMax, [min, max]] of ends) {
     assert.ok(Math.abs(fromSlider(0) - min) < EPSILON, `${fromSlider.name}(0)`);

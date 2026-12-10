@@ -10,6 +10,8 @@ export type ParticleLoadInput = {
   height: number;
   particleCount: number;
   particleRadius: number;
+  // The dots' mean area over a `Size` dot's (`Size spread`); 1 when absent.
+  areaFactor?: number;
 };
 
 export const PARTICLE_LOAD_DENSE_FILL_RATIO = 1;
@@ -30,7 +32,7 @@ export function estimateParticleLoad(input: ParticleLoadInput): ParticleLoadEsti
   const radius = Math.max(input.particleRadius, 0);
   const fillRatio = particleCount <= 0
     ? 0
-    : (particleCount * Math.PI * radius * radius) / area;
+    : (particleCount * Math.PI * radius * radius * (input.areaFactor ?? 1)) / area;
 
   if (
     fillRatio >= PARTICLE_LOAD_EXTREME_FILL_RATIO ||

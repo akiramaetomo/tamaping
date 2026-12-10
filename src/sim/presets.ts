@@ -87,6 +87,7 @@ export const PRESET_TUNING_KEYS = [
   'gravityReaction',
   'particleCount',
   'particleRadius',
+  'particleSizeSpread',
   'particleMass',
   'particleLeaderVisible',
   'particleRimWidth',
@@ -120,11 +121,13 @@ export const PRESET_TUNING_KEYS = [
   'audioBallWaveform',
   'audioBallFrequencyHz',
   'audioBallFrequencySpread',
-  'audioBallDurationMs',
+  'audioBallAttackMs',
+  'audioBallReleaseMs',
   'audioParticleWaveform',
   'audioParticleFrequencyHz',
   'audioParticleFrequencySpread',
-  'audioParticleDurationMs',
+  'audioParticleAttackMs',
+  'audioParticleReleaseMs',
   'audioSpinSound',
   'audioSpinMarks',
   'audioSpinWave1',
@@ -178,6 +181,9 @@ type LegacySharedAudioPresetSettings = {
   audioFrequencyHz?: unknown;
   audioFrequencySpread?: unknown;
   audioDurationMs?: unknown;
+  // Before 2026-12-11: each voice's `Sound Len.` (now `Release`).
+  audioBallDurationMs?: unknown;
+  audioParticleDurationMs?: unknown;
   // Before schema 17: `Spin grip` on or off (now `ballSpinByHand`).
   ballSpinGrip?: unknown;
   // Only on the unmerged `feat/spin-input` (2026-12-03): the way the fingers
@@ -618,7 +624,11 @@ export function normalizePresetSettings(value: unknown): PresetSettings {
     base.audioBallFrequencySpread,
     SETTING_RANGES.audioFrequencySpread,
   );
-  const legacyDurationMs = rangeValue(source.audioDurationMs, base.audioBallDurationMs, SETTING_RANGES.audioDurationMs);
+  // `Sound Len.` (start to silence, with a 1 ms attack) became `Release`
+  // (peak to silence) on 2026-12-11: an old length less 1 ms falls the same.
+  const legacyReleaseMs = source.audioDurationMs === undefined
+    ? base.audioBallReleaseMs
+    : releaseFromSoundLength(source.audioDurationMs);
 
   const normalized: PresetSettings = {
     collisionMode: source.collisionMode === 'independence-overlapping'
@@ -637,6 +647,7 @@ export function normalizePresetSettings(value: unknown): PresetSettings {
     gravityReaction: booleanValue(source.gravityReaction, base.gravityReaction),
     particleCount: rangeValue(source.particleCount, base.particleCount, SETTING_RANGES.particleCount),
     particleRadius: rangeValue(source.particleRadius, base.particleRadius, SETTING_RANGES.particleRadius),
+    particleSizeSpread: rangeValue(source.particleSizeSpread, base.particleSizeSpread, SETTING_RANGES.particleSizeSpread),
     particleMass: rangeValue(source.particleMass, base.particleMass, SETTING_RANGES.particleMass),
     particleLeaderVisible: booleanValue(
       source.particleLeaderVisible,
@@ -688,12 +699,15 @@ export function normalizePresetSettings(value: unknown): PresetSettings {
       ?? base.audioBallWaveform,
     audioBallFrequencyHz: rangeValue(source.audioBallFrequencyHz, legacyFrequencyHz, SETTING_RANGES.audioFrequencyHz),
     audioBallFrequencySpread: rangeValue(source.audioBallFrequencySpread, legacyFrequencySpread, SETTING_RANGES.audioFrequencySpread),
-    audioBallDurationMs: rangeValue(source.audioBallDurationMs, legacyDurationMs, SETTING_RANGES.audioDurationMs),
+    // `Attack` (2026-12-11): presets from before it load 1 ms, as they sounded.
+    audioBallAttackMs: rangeValue(source.audioBallAttackMs, base.audioBallAttackMs, SETTING_RANGES.audioAttackMs),
+    audioBallReleaseMs: releaseValue(source.audioBallReleaseMs, source.audioBallDurationMs, legacyReleaseMs),
     audioParticleWaveform: oneOf(source.audioParticleWaveform, AUDIO_WAVEFORMS)
       ?? base.audioParticleWaveform,
     audioParticleFrequencyHz: rangeValue(source.audioParticleFrequencyHz, legacyFrequencyHz, SETTING_RANGES.audioFrequencyHz),
     audioParticleFrequencySpread: rangeValue(source.audioParticleFrequencySpread, legacyFrequencySpread, SETTING_RANGES.audioFrequencySpread),
-    audioParticleDurationMs: rangeValue(source.audioParticleDurationMs, legacyDurationMs, SETTING_RANGES.audioDurationMs),
+    audioParticleAttackMs: rangeValue(source.audioParticleAttackMs, base.audioParticleAttackMs, SETTING_RANGES.audioAttackMs),
+    audioParticleReleaseMs: releaseValue(source.audioParticleReleaseMs, source.audioParticleDurationMs, legacyReleaseMs),
     // The spin sound (2026-12-05): presets from before it load the default,
     // `Hum` on (Sine + Sine, +6 dB; user: follow the default). `Marks` is a
     // whole number.
@@ -753,7 +767,7 @@ export function normalizePresetSettings(value: unknown): PresetSettings {
     // `Skin` (2026-12-05): presets from before it load `Plain` (`off`).
     ballSkin: oneOf(source.ballSkin, BALL_SKIN_CHOICES) ?? base.ballSkin,
     // The Ball's `Skin` colours and `Gloss` (2026-12-06): presets from before
-    // them load `Marble colors`, gloss on: today's look.
+    // them load `Own colors`, gloss on: today's look.
     ballSkinColor: oneOf(source.ballSkinColor, PARTICLE_SKIN_COLORS) ?? base.ballSkinColor,
     ballSkinGloss: oneOf(source.ballSkinGloss, ['on', 'off'] as const) ?? base.ballSkinGloss,
     ballShape: normalizeShape(source.ballShape) ?? base.ballShape,
@@ -924,6 +938,26 @@ function normalizeBallPalette(value: unknown): BallPalette | null {
 // `none` (removed in round 10) and unknown shapes fall back to the default.
 function normalizeShape(value: unknown): BodyShape | null {
   return oneOf(value, BODY_SHAPES);
+}
+
+// A former `Sound Len.` as a `Release`: the old voice rose for 1 ms (or all
+// of a shorter length) and fell to silence for the rest, so the fall of an
+// old preset is its length less 1 ms. Lengths under 2 ms read 1 ms, the
+// shortest `Release`.
+export function releaseFromSoundLength(lengthMs: unknown): number {
+  const length = rangeValue(lengthMs, 150, SETTING_RANGES.audioDurationMs);
+  return rangeValue(length - Math.min(1, length), 1, SETTING_RANGES.audioReleaseMs);
+}
+
+// A voice's `Release`: its own value, else its former `Sound Len.`, else
+// the shared one of the oldest presets.
+function releaseValue(release: unknown, soundLength: unknown, fallback: number) {
+  if (typeof release === 'number' && Number.isFinite(release)) {
+    return rangeValue(release, fallback, SETTING_RANGES.audioReleaseMs);
+  }
+  return typeof soundLength === 'number' && Number.isFinite(soundLength)
+    ? releaseFromSoundLength(soundLength)
+    : fallback;
 }
 
 function rangeValue(value: unknown, fallback: number, range: readonly [number, number]) {

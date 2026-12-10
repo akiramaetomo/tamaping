@@ -20,6 +20,7 @@ import { deflateSync } from 'node:zlib';
 register('./ts-resolve.mjs', import.meta.url);
 const { MARBLE_NAMES, marblePictures } = await import('../src/render/marble.ts');
 const { strobePictures } = await import('../src/render/strobeDisc.ts');
+const { RECIPE_SKINS, RECIPE_SKIN_NAMES, recipePictures } = await import('../src/render/recipeSkin.ts');
 const { SPIN_BLUR_ARCS, SPIN_BLUR_SHUTTER, spinBlurIndex, spinBlurLevels } = await import('../src/render/spinBlur.ts');
 
 const TABLE = [5, 7, 11];
@@ -33,7 +34,8 @@ await mkdir(options.out, { recursive: true });
 const skins = [
   ...MARBLE_NAMES.map((name) => [name, marblePictures(name), true]),
   ['strobe', strobePictures(), false],
-];
+  ...RECIPE_SKIN_NAMES.map((name) => [`recipe-${name}`, recipePictures(RECIPE_SKINS[name]), true]),
+].filter(([name]) => !options.only || name.includes(options.only));
 
 for (const [name, pictures, blurs] of skins) {
   const levels = blurs ? spinBlurLevels(pictures.pattern) : [];
@@ -74,10 +76,12 @@ function parseArgs(args) {
       result.out = args[++index];
     } else if (args[index] === '--size') {
       result.size = Number(args[++index]);
+    } else if (args[index] === '--only') {
+      result.only = args[++index];
     }
   }
   if (!result.out) {
-    console.error('Usage: node --experimental-strip-types tools/marble-shots.mjs --out <dir> [--size 240]');
+    console.error('Usage: node --experimental-strip-types tools/marble-shots.mjs --out <dir> [--size 240] [--only <name part>]');
     process.exit(2);
   }
   return result;

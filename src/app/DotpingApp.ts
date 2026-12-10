@@ -114,6 +114,7 @@ import {
   estimateParticleLoad,
   particleLoadTitle,
 } from './particleLoad';
+import { meanAreaFactor } from '../sim/sizeSpread';
 import {
   EMPTY_MY_PANEL,
   MY_PANEL_MAX_ITEMS,
@@ -145,7 +146,7 @@ import {
   workingStateAllowed,
   type WorkingState,
 } from './workingState';
-import { settingsFromUrl, skinFromUrlParams } from './urlSettings';
+import { particleSkinSeedFromUrl, settingsFromUrl, skinFromUrlParams } from './urlSettings';
 import type { CardContext } from './cards/cardContext';
 import { buildAudioCard } from './cards/audioCard';
 import { buildBallCard } from './cards/ballCard';
@@ -335,6 +336,7 @@ export class DotpingApp {
       this.settings.canvasAntialias,
     );
     await this.renderer.init();
+    this.renderer.fixParticleSkinSeed(particleSkinSeedFromUrl(new URLSearchParams(window.location.search)));
     this.view = this.computeView();
     this.renderer.setViewScale(this.view.scale);
     applyRendererSettings(this.renderer, this.settings, this.shouldShowParticleLeader());
@@ -346,6 +348,8 @@ export class DotpingApp {
       this.settings,
     );
     this.physics.setDiagnosticsEnabled(this.physicsDiagnosticsWanted());
+    // `?pseed=` fixes the draw of the dots' sizes too (`Size spread`).
+    this.physics.fixSizeSeed(particleSkinSeedFromUrl(new URLSearchParams(window.location.search)));
     if (this.debugProfile === 'perf') {
       this.renderer.setRenderTimeListener((ms) => {
         this.activeProfiler()?.record('pixiRender', ms);
@@ -1389,6 +1393,7 @@ export class DotpingApp {
       height: this.view.worldHeight,
       particleCount: this.settings.particleCount,
       particleRadius: this.settings.particleRadius,
+      areaFactor: meanAreaFactor(this.settings.particleSizeSpread),
     });
     const title = particleLoadTitle(load);
     for (const valueEl of this.particleSizeValueEls) {
@@ -1786,6 +1791,10 @@ export class DotpingApp {
     this.snapshotBase = null;
     this.snapCopy?.close();
     this.updateSettings(settings, true, false, fresh);
+    // A preset opened is a fresh draw of the dots' stones (recipe skins)
+    // and of their sizes (`Size spread`).
+    this.renderer?.drawParticleSkinAnew();
+    this.physics?.drawSizesAnew();
     this.showPresetMyPanel(myPanelItems);
     if (Object.prototype.hasOwnProperty.call(preset, 'pinnedGroup')) {
       this.setPinnedGroup(pinnedGroup ?? null, false);
@@ -2115,6 +2124,7 @@ export class DotpingApp {
       spin: this.spinDebug(),
       particleCount: physics.particleCount,
       particleRadius: this.settings.particleRadius,
+      ...this.sizeSpreadDebug(physics),
       particleRimWidth: this.settings.particleRimWidth,
       particleBrightnessResponse: this.settings.particleBrightnessResponse,
       overlapEngine: physics.overlapEngine,
@@ -2159,6 +2169,18 @@ export class DotpingApp {
     };
   }
 
+  // `Size spread` for the overlay: nothing while every dot is `Size`.
+  private sizeSpreadDebug(physics: DotpingPhysicsWorld) {
+    if (!(this.settings.particleSizeSpread > 0)) {
+      return {};
+    }
+    return {
+      particleSizeSpread: this.settings.particleSizeSpread,
+      particleRadiusRange: physics.particleRadiusRange,
+      particleSizeSeed: physics.sizeSeedValue,
+    };
+  }
+
   private createPhysicsDebugLines(deltaSeconds: number, impactCount: number) {
     const physics = this.requirePhysics();
     return createPhysicsDebugTextLines({
@@ -2171,6 +2193,8 @@ export class DotpingApp {
       gravityReaction: this.settings.gravityReaction,
       spin: this.spinDebug(),
       particleCount: physics.particleCount,
+      particleRadius: this.settings.particleRadius,
+      ...this.sizeSpreadDebug(physics),
       particleDiagnostics: physics.getParticleDiagnostics(),
       fixedStepsLastFrame: this.fixedStepsLastFrame,
       averageStepMs: this.averageStepMs,

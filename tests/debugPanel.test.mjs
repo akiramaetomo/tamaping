@@ -141,14 +141,15 @@ test('audio debug lines keep current diagnostic keys and n/a number formatting',
     ballWaveform: 'triangle',
     ballFrequencyHz: 440,
     ballFrequencySpread: 1.234,
-    ballDurationMs: 150,
+    ballReleaseMs: 149,
     ballFrequencyCursor: 5,
     particleWaveform: 'sine',
     particleFrequencyHz: 4000,
     particleFrequencySpread: 1,
-    particleDurationMs: 12.34,
+    particleReleaseMs: 12.34,
     particleFrequencyCursor: 7,
-    attackMs: 2,
+    ballAttackMs: 2,
+    particleAttackMs: 30,
     attackCurve: 'linear',
     lastRawImpacts: 20,
     lastSelectedImpacts: 8,
@@ -186,7 +187,7 @@ test('audio debug lines keep current diagnostic keys and n/a number formatting',
   assert.ok(lines.includes('audio_start_spread_ms=8.0'));
   assert.ok(lines.includes('audio_trigger_test=random-step'));
   assert.ok(lines.includes('audio_trigger_shape=random'));
-  assert.ok(lines.includes('audio_attack_ms=2.0'));
+  assert.ok(lines.includes('audio_attack_ms=2.0/30.0'));
   assert.ok(lines.includes('audio_attack_curve=linear'));
   assert.ok(lines.includes('audio_stolen_per_sec=3'));
   assert.ok(lines.includes('audio_steal_release_ms=2.0'));
@@ -201,7 +202,8 @@ test('audio debug lines keep current diagnostic keys and n/a number formatting',
   assert.ok(lines.includes('audio_max_particle_triggers_per_frame=7'));
   assert.ok(lines.includes('audio_ball_frequency_hz=440.0'));
   assert.ok(lines.includes('audio_ball_spread=1.23'));
-  assert.ok(lines.includes('audio_particle_duration_ms=12.3'));
+  assert.ok(lines.includes('audio_particle_release_ms=12.3'));
+  assert.ok(lines.includes('audio_ball_release_ms=149.0'));
   assert.ok(lines.includes('audio_gain_min=n/a'));
   assert.ok(lines.includes('audio_started_ball_voices=1'));
   assert.ok(lines.includes('audio_stolen_particle_voices=4'));

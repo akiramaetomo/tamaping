@@ -65,8 +65,20 @@ import {
 // sound's `Retrigger`: `audioSpinRetrigger: false`, `audioSpinPegs: 4`,
 // `audioSpinAttackMs: 5`, `audioSpinReleaseMs: 300` after `audioSpinMix`
 // (off: every preset sounds as before); with them removed the hash is the
-// previous `1c3a9c69...70f9c`.
-const GOLDEN_SHA256 = '2ea72b3e04d4150151f45ed45df1eb3ec1328fbbd578f6e0f27dc3d60b38186e';
+// previous `1c3a9c69...70f9c`. Then (2026-12-11, `feat/impact-attack`) the
+// impact voices' `Attack`: `audioBallAttackMs: 1` after `audioBallDurationMs`,
+// `audioParticleAttackMs: 1` after `audioParticleDurationMs` (1 ms: every
+// preset sounds as before); with them removed the hash is the previous
+// `2ea72b3e...8186e`. Then (same branch) `Sound Len.` became `Release`, the
+// fall from the peak: `audioBallReleaseMs` after `audioBallAttackMs` in place
+// of `audioBallDurationMs` before it, the value 1 ms less (the old attack),
+// and the same for the Particle; every preset falls as before. Written back
+// as `"audio<Voice>DurationMs":<release + 1>` before the Attack the hash is
+// the previous `1f2a6fe8...576d1c`. Then (2026-12-11, `feat/size-spread`)
+// `Size spread`: `particleSizeSpread: 0` after `particleRadius` (every dot
+// `Size`: every preset as before); with it removed the hash is the previous
+// `da196769...459b2e`.
+const GOLDEN_SHA256 = '36f748f163947f4383df5974610acd0104a33e72918550cb29b8aa665c4b1bc9';
 
 export function presetGoldenText() {
   const lines = [JSON.stringify(presetFromSettings(DEFAULT_SETTINGS))];

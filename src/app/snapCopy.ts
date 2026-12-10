@@ -50,7 +50,8 @@ const voice = (id: 'ball' | 'particle'): SnapCopyGroup[] => {
     { id: `audio.${id}.wave`, keys: [k('Waveform')] },
     { id: `audio.${id}.pitch`, keys: [k('FrequencyHz')] },
     { id: `audio.${id}.spread`, keys: [k('FrequencySpread')] },
-    { id: `audio.${id}.length`, keys: [k('DurationMs')] },
+    { id: `audio.${id}.attack`, keys: [k('AttackMs')] },
+    { id: `audio.${id}.length`, keys: [k('ReleaseMs')] },
     { id: `audio.${id}.volume`, keys: [k('Volume')] },
   ];
 };
@@ -67,6 +68,7 @@ export const SNAP_COPY_GROUPS: readonly SnapCopyGroup[] = [
   { id: 'mode.gravityReaction', keys: ['gravityReaction'] },
   { id: 'particles.count', keys: ['particleCount'] },
   { id: 'particles.size', keys: ['particleRadius'] },
+  { id: 'particles.sizeSpread', keys: ['particleSizeSpread'] },
   { id: 'particles.weight', keys: ['particleMass'] },
   { id: 'particles.damping', keys: ['particleLinearDamping'] },
   { id: 'particles.color', keys: ['particlePalette'] },

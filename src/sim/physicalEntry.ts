@@ -311,6 +311,8 @@ export class OverlapSeparator {
   private cellOf = new Int32Array(0);
 
   // One pass over every overlapping pair; returns the deep pairs found.
+  // `radii` (`Size spread`): each particle's own radius, in place of
+  // `radius`; a pair then overlaps closer than its two radii added up.
   pass(
     x: Float64Array,
     y: Float64Array,
@@ -320,12 +322,19 @@ export class OverlapSeparator {
     height: number,
     vx?: Float64Array,
     vy?: Float64Array,
+    radii: ArrayLike<number> | null = null,
   ) {
     if (count <= 1 || !(radius > 0)) {
       return 0;
     }
+    let largest = radius;
+    if (radii) {
+      for (let index = 0; index < count; index += 1) {
+        largest = Math.max(largest, radii[index]);
+      }
+    }
     const diameter = radius * 2;
-    const cell = diameter;
+    const cell = largest * 2;
     const cols = Math.max(1, Math.ceil(width / cell));
     const rows = Math.max(1, Math.ceil(height / cell));
     const cellCount = cols * rows;
@@ -377,10 +386,11 @@ export class OverlapSeparator {
             let dx = x[j] - x[i];
             let dy = y[j] - y[i];
             const distSq = dx * dx + dy * dy;
-            if (distSq >= minSq) {
+            const reach = radii ? radii[i] + radii[j] : diameter;
+            if (distSq >= (radii ? reach * reach : minSq)) {
               continue;
             }
-            if (distSq < deepSq) {
+            if (distSq < (radii ? (reach * DEEP_DISTANCE) ** 2 : deepSq)) {
               deep += 1;
             }
             const dist = Math.sqrt(distSq);
@@ -392,7 +402,7 @@ export class OverlapSeparator {
               dx /= dist;
               dy /= dist;
             }
-            const push = (diameter - dist) * RELAX * 0.5;
+            const push = (reach - dist) * RELAX * 0.5;
             x[i] -= dx * push;
             y[i] -= dy * push;
             x[j] += dx * push;
@@ -414,8 +424,9 @@ export class OverlapSeparator {
     }
 
     for (let index = 0; index < count; index += 1) {
-      x[index] = Math.min(Math.max(x[index], radius), Math.max(width - radius, radius));
-      y[index] = Math.min(Math.max(y[index], radius), Math.max(height - radius, radius));
+      const r = radii ? radii[index] : radius;
+      x[index] = Math.min(Math.max(x[index], r), Math.max(width - r, r));
+      y[index] = Math.min(Math.max(y[index], r), Math.max(height - r, r));
     }
     return deep;
   }

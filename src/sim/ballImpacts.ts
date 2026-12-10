@@ -90,6 +90,10 @@ export type ImpactParticles = {
   // Hit this step, and the relative speed of the first hit.
   readonly ballPushed: Uint8Array;
   readonly ballHitEnergy: Float64Array;
+  // `Size spread`: each particle's radius and `(Size / radius)²` (its
+  // inverse mass over a `Size` dot's); null while every dot is `Size`.
+  readonly radius?: Float64Array | null;
+  readonly invMassScale?: Float64Array | null;
 };
 
 // The Ball at the end of the step.
@@ -155,6 +159,12 @@ export class BallImpactWalk {
   private ballMass = 0;
   private invBall = 0;
   private invParticle = 0;
+  // A `Size` dot's inverse mass, and the field, for `pair`.
+  private invParticleBase = 0;
+  private width = 0;
+  private height = 0;
+  // The largest Ball and particle radii added up, for `collectNear`.
+  private maxSumR = 0;
   private invSum = 0;
   private invInertiaBall = 0;
   private invInertiaParticle = 0;
@@ -238,13 +248,23 @@ export class BallImpactWalk {
     this.wallGrip = (params.wallFriction ?? 0) * ball.friction;
     this.ballMass = ball.mass;
     this.invParticle = params.mass > 0 ? 1 / params.mass : 0;
+    this.invParticleBase = this.invParticle;
     this.invInertiaParticle = this.r > 0 ? this.invParticle / (DISC_INERTIA * this.r * this.r) : 0;
     this.useMassShare(1);
 
+    this.width = params.width;
+    this.height = params.height;
     this.left = this.r;
     this.top = this.r;
     this.right = Math.max(params.width - this.r, this.left);
     this.bottom = Math.max(params.height - this.r, this.top);
+    this.maxSumR = this.sumR;
+    const radii = this.dots.radius;
+    if (radii) {
+      for (let k = 0; k < this.dots.count; k += 1) {
+        this.maxSumR = Math.max(this.maxSumR, radii[k] + this.R);
+      }
+    }
     // A field narrower than the Ball holds it in the middle.
     this.ballLeft = Math.min(this.R, params.width * 0.5);
     this.ballTop = Math.min(this.R, params.height * 0.5);
@@ -265,6 +285,28 @@ export class BallImpactWalk {
       + this.R * this.R * this.invInertiaBall;
   }
 
+  // `Size spread`: the pair terms for particle `k`, its own radius and mass.
+  // Nothing to do while every dot is `Size`.
+  private pair(k: number) {
+    const radii = this.dots.radius;
+    if (!radii) {
+      return;
+    }
+    const r = radii[k];
+    this.r = r;
+    this.sumR = r + this.R;
+    this.invParticle = this.invParticleBase * (this.dots.invMassScale ? this.dots.invMassScale[k] : 1);
+    this.invInertiaParticle = r > 0 ? this.invParticle / (DISC_INERTIA * r * r) : 0;
+    this.invSum = this.invBall + this.invParticle;
+    this.invTangent = this.invSum
+      + r * r * this.invInertiaParticle
+      + this.R * this.R * this.invInertiaBall;
+    this.left = r;
+    this.top = r;
+    this.right = Math.max(this.width - r, this.left);
+    this.bottom = Math.max(this.height - r, this.top);
+  }
+
   // Particles that the Ball, or their own motion, could bring into contact
   // in the rest of the step. A list made for a faster Ball still holds.
   private collectNear() {
@@ -275,7 +317,7 @@ export class BallImpactWalk {
       return;
     }
     this.nearSpeed = speed;
-    const base = this.sumR + speed * rest + 1;
+    const base = this.maxSumR + speed * rest + 1;
     this.nearCount = 0;
     for (let k = 0; k < dots.count; k += 1) {
       const dx = this.xAt(k) - this.bx;
@@ -344,9 +386,10 @@ export class BallImpactWalk {
     const { dots } = this;
     this.useMassShare(this.held ? Math.max(end - this.time, MIN_PUSH_SHARE) : 1);
     let count = 0;
-    const limit = (this.sumR + SKIN) * (this.sumR + SKIN);
     for (let n = 0; n < this.nearCount; n += 1) {
       const k = this.near[n];
+      this.pair(k);
+      const limit = (this.sumR + SKIN) * (this.sumR + SKIN);
       const dx = this.xAt(k) - this.bx;
       const dy = this.yAt(k) - this.by;
       if (dx * dx + dy * dy > limit) {
@@ -376,7 +419,6 @@ export class BallImpactWalk {
     const events = this.planImpacts(end);
     const planVx = this.vx;
     const planVy = this.vy;
-    const meet = (this.sumR + MEET_DISTANCE) * (this.sumR + MEET_DISTANCE);
     for (let e = 0; e < events; e += 1) {
       const slot = this.order[e];
       const what = this.eventWhat[slot];
@@ -389,6 +431,8 @@ export class BallImpactWalk {
         }
         continue;
       }
+      this.pair(what);
+      const meet = (this.sumR + MEET_DISTANCE) * (this.sumR + MEET_DISTANCE);
       const dx = this.xAt(what) - this.bx;
       const dy = this.yAt(what) - this.by;
       if (dx * dx + dy * dy > meet) {
@@ -451,9 +495,10 @@ export class BallImpactWalk {
   // The contacts at the Ball keep it from entering them; no bounce.
   private solveTouching() {
     let count = 0;
-    const limit = (this.sumR + SKIN) * (this.sumR + SKIN);
     for (let n = 0; n < this.nearCount; n += 1) {
       const k = this.near[n];
+      this.pair(k);
+      const limit = (this.sumR + SKIN) * (this.sumR + SKIN);
       const dx = this.xAt(k) - this.bx;
       const dy = this.yAt(k) - this.by;
       if (dx * dx + dy * dy <= limit) {
@@ -482,7 +527,6 @@ export class BallImpactWalk {
     if (span <= 0) {
       return 0;
     }
-    const skinSq = (this.sumR + SKIN) * (this.sumR + SKIN);
     let count = 0;
     count = this.planWall(count, WALL_LEFT, this.ballLeft - this.bx, this.vx, span);
     count = this.planWall(count, WALL_RIGHT, this.ballRight - this.bx, this.vx, span);
@@ -490,6 +534,8 @@ export class BallImpactWalk {
     count = this.planWall(count, WALL_BOTTOM, this.ballBottom - this.by, this.vy, span);
     for (let n = 0; n < this.nearCount; n += 1) {
       const k = this.near[n];
+      this.pair(k);
+      const skinSq = (this.sumR + SKIN) * (this.sumR + SKIN);
       const px = this.xAt(k) - this.bx;
       const py = this.yAt(k) - this.by;
       const distSq = px * px + py * py;
@@ -589,7 +635,7 @@ export class BallImpactWalk {
   // they settle. See `docs/tech/matching-a-physics-engines-contacts.md`. Walls
   // at the Ball keep it inside.
   private solve(count: number) {
-    const { dots, r, R } = this;
+    const { dots, R } = this;
     const walls = this.wallsAt(SKIN);
     this.keepOffWalls(walls);
     if (count === 0 || this.invSum <= 0) {
@@ -602,6 +648,8 @@ export class BallImpactWalk {
       let change = 0;
       for (let c = 0; c < count; c += 1) {
         const k = this.contact[c];
+        this.pair(k);
+        const r = this.r;
         const nx = this.contactNx[c];
         const ny = this.contactNy[c];
         const wx = dots.vx[k] - this.vx;
@@ -685,9 +733,10 @@ export class BallImpactWalk {
   // positions back to the start of the step for the caller.
   private finish() {
     const { dots, dt } = this;
-    const sumSq = this.sumR * this.sumR;
     for (let n = 0; n < this.nearCount && this.invSum > 0; n += 1) {
       const k = this.near[n];
+      this.pair(k);
+      const sumSq = this.sumR * this.sumR;
       const x = this.xAt(k);
       const y = this.yAt(k);
       const dx = x - this.bx;

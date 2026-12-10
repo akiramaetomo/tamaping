@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { DOT_MARBLE, DOT_MARBLE_NAMES, DOT_MARBLE_TEXTURE_SIZE, dotMarbleColorFor, dotMarblePictures } from '../.test-build/render/dotMarble.js';
-import { DEFAULT_SETTINGS, PARTICLE_SKIN_CHOICES } from '../.test-build/sim/settings.js';
+import { DEFAULT_SETTINGS, PARTICLE_SKIN_CHOICES, RECIPE_SKIN_CHOICES } from '../.test-build/sim/settings.js';
 import { PRESET_TUNING_KEYS, normalizePresetSettings, presetFromSettings } from '../.test-build/sim/presets.js';
 import { settingsFromUrl, skinFromUrlParams } from '../.test-build/app/urlSettings.js';
 
@@ -33,8 +33,11 @@ function quarterTurnDifference(picture) {
   return total / (covered * 4 * 255);
 }
 
-test('every particle skin choice except off is a dot marble design', () => {
-  assert.deepEqual(PARTICLE_SKIN_CHOICES.filter((choice) => choice !== 'off'), [...DOT_MARBLE_NAMES]);
+test('every particle skin choice except off is a dot marble design or a recipe skin', () => {
+  assert.deepEqual(
+    PARTICLE_SKIN_CHOICES.filter((choice) => choice !== 'off' && !RECIPE_SKIN_CHOICES.includes(choice)),
+    [...DOT_MARBLE_NAMES],
+  );
   assert.deepEqual(DOT_MARBLE_NAMES, ['glass', 'swirl', 'catseye', 'onionskin', 'strobe']);
 });
 

@@ -47,6 +47,7 @@ import {
   physicalEntryBudget,
   physicalTimeLimitMs,
 } from './physicalEntry';
+import { massScale, meanAreaFactor, newSizeSeed, spreadRadii } from './sizeSpread';
 import type {
   CollisionMode,
   DotpingSettings,
@@ -153,6 +154,9 @@ export type WorldSnapshot = {
   height: number;
   particles: DotSnapshot[];
   controlBall: DotSnapshot;
+  // The largest dot radius (`Size spread`; `Size` while every dot is
+  // `Size`), so a skin is painted once for the largest dot.
+  particleRadiusMax: number;
   collisionMode: CollisionMode;
   // The grip ring round a held Ball (`Spin & Flick`, `Twist`): its radius,
   // and whether a second finger is turning the Ball.
@@ -281,6 +285,13 @@ export class DotpingPhysicsWorld {
   private particleDiagnostics: ParticleDiagnostics = emptyParticleDiagnostics();
   private diagnosticsEnabled = false;
   private controlBallPresent = true;
+  // `Size spread`: the draw behind the dots' sizes (new on every load and
+  // every opened preset, fixed by `?pseed=`), and each dot's radius by ID;
+  // empty while every dot is `Size`.
+  private sizeSeed = newSizeSeed();
+  private fixedSizeSeed: number | null = null;
+  private radii = new Float64Array(0);
+  private radiusRange = { min: 0, max: 0 };
 
   constructor(
     private readonly rapier: RapierModule,
@@ -291,6 +302,52 @@ export class DotpingPhysicsWorld {
     this.settings = { ...settings };
     this.syncHandMode();
     this.rebuild();
+  }
+
+  // A new draw of the dots' sizes (a preset opened); `?pseed=` keeps one.
+  drawSizesAnew() {
+    this.sizeSeed = this.fixedSizeSeed ?? newSizeSeed();
+    if (this.settings.particleSizeSpread > 0) {
+      this.rebuild(this.captureState());
+    }
+  }
+
+  // `?pseed=`: one fixed draw, for checks (null: a new draw each time).
+  fixSizeSeed(seed: number | null) {
+    this.fixedSizeSeed = seed;
+    if (seed !== null && seed !== this.sizeSeed) {
+      this.drawSizesAnew();
+    }
+  }
+
+  // The draw now, for the overlay.
+  get sizeSeedValue() {
+    return this.sizeSeed;
+  }
+
+  // The smallest and largest dot radius now.
+  get particleRadiusRange() {
+    return { ...this.radiusRange };
+  }
+
+  // Dot `id`'s radius.
+  private radiusOf(id: number) {
+    return this.radii.length > 0 ? this.radii[id] : this.settings.particleRadius;
+  }
+
+  // One radius standing for the crowd in the entry's grid measures (a dot
+  // of the mean area; `Size` while every dot is `Size`).
+  private crowdRadius() {
+    const size = this.settings.particleRadius;
+    return this.radii.length > 0 ? size * Math.sqrt(meanAreaFactor(this.settings.particleSizeSpread)) : size;
+  }
+
+  // Gives a TS store the sizes of the dots it holds (`this.ids`).
+  private sizeStore(store: OverlapParticles) {
+    store.setSizes(
+      this.radii.length > 0 ? this.ids.map((id) => this.radii[id]) : null,
+      this.settings.particleRadius,
+    );
   }
 
   // `Spin Lab`: the way the fingers spin the Ball, in place of `Spin by
@@ -475,7 +532,6 @@ export class DotpingPhysicsWorld {
       return;
     }
 
-    const particleRadius = this.settings.particleRadius;
     const useName = start.formation === 'name' && nameTargets !== null && nameTargets.length > 0;
     const spiral = start.formation === 'spiral' ? this.spiralParticlePositions() : null;
     const scatter = !spiral && !useName ? this.particlePositions() : null;
@@ -491,8 +547,8 @@ export class DotpingPhysicsWorld {
         velocity = { vx: position.tx * speed, vy: position.ty * speed };
       } else {
         const target = useName ? nameTargets![index % nameTargets!.length] : scatter![index];
-        x = clampToPlayfield(target.x, particleRadius, this.widthValue);
-        y = clampToPlayfield(target.y, particleRadius, this.heightValue);
+        x = clampToPlayfield(target.x, this.radiusOf(index), this.widthValue);
+        y = clampToPlayfield(target.y, this.radiusOf(index), this.heightValue);
         velocity = randomDirectionVelocity(start.particleSpeed, random);
       }
       const particle = this.particles[index];
@@ -526,10 +582,10 @@ export class DotpingPhysicsWorld {
       return false;
     }
 
-    const radius = this.settings.particleRadius;
     for (let index = 0; index < this.particles.length; index += 1) {
       const particle = this.particles[index];
       const target = targets[index % targets.length];
+      const radius = this.radiusOf(index);
       particle.setTranslation(
         {
           x: clampToPlayfield(target.x, radius, this.widthValue),
@@ -694,13 +750,14 @@ export class DotpingPhysicsWorld {
       this.entryFrames = -1;
       return;
     }
-    const radius = this.settings.particleRadius;
+    const radius = this.crowdRadius();
     const target = physicalEntryBudget(store.count) * PHYSICAL_ENTRY_HANDOVER;
     const startedAt = performance.now();
     let estimate: number;
     do {
       this.separator.pass(
-        store.x, store.y, store.count, radius, this.widthValue, this.heightValue, store.vx, store.vy,
+        store.x, store.y, store.count, this.settings.particleRadius, this.widthValue, this.heightValue,
+        store.vx, store.vy, store.radius,
       );
       estimate = overlapEstimate(store.x, store.y, store.count, radius);
     } while (estimate > target && performance.now() - startedAt < PHYSICAL_ENTRY_FRAME_MS);
@@ -739,6 +796,7 @@ export class DotpingPhysicsWorld {
       for (let index = 0; index < store.count; index += 1) {
         this.addRapierParticle(
           store.x[index], store.y[index], store.vx[index], store.vy[index], store.angle[index], store.angvel[index],
+          this.ids[index],
         );
       }
     }
@@ -780,7 +838,7 @@ export class DotpingPhysicsWorld {
       const limit = Math.max(1, Math.ceil(count * share));
       const { xs, ys } = this.particlePositionArrays();
       const rested = this.restDots(
-        findCoveredDots(xs, ys, this.ids, count, this.settings.particleRadius, PHYSICAL_REST_COVER, limit),
+        findCoveredDots(xs, ys, this.ids, count, this.crowdRadius(), PHYSICAL_REST_COVER, limit),
         xs,
         ys,
       );
@@ -864,16 +922,18 @@ export class DotpingPhysicsWorld {
         return new OverlapParticleBody(next, slot);
       });
       this.overlap = next;
-    } else {
-      for (let index = 0; index < host.length; index += 1) {
-        if (host[index] >= 0) {
-          this.colliderRoles.delete(this.particleColliders[index].handle);
-          this.world.removeRigidBody(this.particles[index]);
-        }
-      }
-      this.particles = keep.map((index) => this.particles[index]);
-      this.particleColliders = keep.map((index) => this.particleColliders[index]);
+      this.ids = keep.map((index) => this.ids[index]);
+      this.sizeStore(next);
+      return moved.size;
     }
+    for (let index = 0; index < host.length; index += 1) {
+      if (host[index] >= 0) {
+        this.colliderRoles.delete(this.particleColliders[index].handle);
+        this.world.removeRigidBody(this.particles[index]);
+      }
+    }
+    this.particles = keep.map((index) => this.particles[index]);
+    this.particleColliders = keep.map((index) => this.particleColliders[index]);
     this.ids = keep.map((index) => this.ids[index]);
     return moved.size;
   }
@@ -889,7 +949,7 @@ export class DotpingPhysicsWorld {
       ? { ...this.controlBall.translation(), radius: this.settings.controlBallRadius }
       : null;
     const finder = new FreeSpotFinder(
-      xs, ys, xs.length, this.settings.particleRadius, this.widthValue, this.heightValue, ball,
+      xs, ys, xs.length, this.crowdRadius(), this.widthValue, this.heightValue, ball,
     );
     let released = 0;
     let full = false;
@@ -908,7 +968,7 @@ export class DotpingPhysicsWorld {
       this.resting.pop();
       const host = slot === undefined ? null : this.particles[slot];
       const velocity = host ? host.linvel() : { x: 0, y: 0 };
-      this.addRapierParticle(spot.x, spot.y, velocity.x, velocity.y, dot.angle, host ? host.angvel() : 0);
+      this.addRapierParticle(spot.x, spot.y, velocity.x, velocity.y, dot.angle, host ? host.angvel() : 0, dot.id);
       this.ids.push(dot.id);
       released += 1;
     }
@@ -943,7 +1003,7 @@ export class DotpingPhysicsWorld {
       xs[index] = position.x;
       ys[index] = position.y;
     });
-    if (needsPhysicalSpread(xs, ys, xs.length, this.settings.particleRadius)) {
+    if (needsPhysicalSpread(xs, ys, xs.length, this.crowdRadius())) {
       this.rebuild(this.captureState());
     }
   }
@@ -1002,7 +1062,6 @@ export class DotpingPhysicsWorld {
   snapshot(): WorldSnapshot {
     const gripRing = this.hand.ring(this.handScene());
     const angles = this.readParticleAngles;
-    const radius = this.settings.particleRadius;
     const particles: DotSnapshot[] = new Array(this.particles.length + this.resting.length + this.held.length);
     for (let index = 0; index < this.particles.length; index += 1) {
       const body = this.particles[index];
@@ -1013,7 +1072,7 @@ export class DotpingPhysicsWorld {
         y: pos.y,
         vx: vel.x,
         vy: vel.y,
-        radius,
+        radius: this.radiusOf(this.ids[index]),
         speed: Math.hypot(vel.x, vel.y),
         angle: angles ? body.rotation() : 0,
         visible: true,
@@ -1021,12 +1080,14 @@ export class DotpingPhysicsWorld {
     }
     for (const dot of this.resting) {
       const host = particles[dot.host];
-      particles[dot.id] = { ...host, x: host.x + dot.dx, y: host.y + dot.dy, angle: dot.angle, visible: false };
+      particles[dot.id] = {
+        ...host, x: host.x + dot.dx, y: host.y + dot.dy, radius: this.radiusOf(dot.id), angle: dot.angle, visible: false,
+      };
     }
     for (const { id, state } of this.held) {
       particles[id] = {
         ...state,
-        radius,
+        radius: this.radiusOf(id),
         speed: Math.hypot(state.vx, state.vy),
         angle: state.angle ?? 0,
         visible: false,
@@ -1050,6 +1111,7 @@ export class DotpingPhysicsWorld {
         visible: this.controlBallPresent,
         spin: this.controlBall.angvel(),
       },
+      particleRadiusMax: this.radiusRange.max,
       collisionMode: this.settings.collisionMode,
       ...(gripRing ? { gripRing } : {}),
     };
@@ -1078,6 +1140,17 @@ export class DotpingPhysicsWorld {
     this.world.lengthUnit = this.settings.rapierLengthUnit;
     this.eventQueue = new this.rapier.EventQueue(true);
 
+    this.radii = this.settings.particleSizeSpread > 0
+      ? spreadRadii(this.settings.particleCount, this.settings.particleRadius, this.settings.particleSizeSpread, this.sizeSeed)
+      : new Float64Array(0);
+    this.radiusRange = { min: this.settings.particleRadius, max: this.settings.particleRadius };
+    if (this.radii.length > 0) {
+      this.radiusRange = { min: Infinity, max: 0 };
+      for (const radius of this.radii) {
+        this.radiusRange.min = Math.min(this.radiusRange.min, radius);
+        this.radiusRange.max = Math.max(this.radiusRange.max, radius);
+      }
+    }
     this.createWalls();
     this.createControlBall(preserved?.control);
     this.createParticles(preserved?.particles, entry);
@@ -1183,7 +1256,7 @@ export class DotpingPhysicsWorld {
     if (this.settings.collisionMode === 'collision-physical' && !entry?.plain) {
       const xs = positions.map((position) => position.x);
       const ys = positions.map((position) => position.y);
-      const radius = this.settings.particleRadius;
+      const radius = this.crowdRadius();
       spread = needsPhysicalSpread(xs, ys, positions.length, radius);
       if (spread && this.legacyEntry) {
         const fit = physicalCapacity(this.widthValue, this.heightValue, radius);
@@ -1218,6 +1291,7 @@ export class DotpingPhysicsWorld {
         overlap.angvel[index] = position.angvel;
         this.particles.push(new OverlapParticleBody(overlap, index));
       });
+      this.sizeStore(overlap);
       this.overlap = overlap;
       this.entryFrames = spread ? 0 : -1;
       return;
@@ -1225,13 +1299,16 @@ export class DotpingPhysicsWorld {
 
     for (const id of active) {
       const position = positions[id];
-      this.addRapierParticle(position.x, position.y, position.vx, position.vy, position.angle, position.angvel);
+      this.addRapierParticle(position.x, position.y, position.vx, position.vy, position.angle, position.angvel, id);
     }
   }
 
   // One Rapier particle with the current settings, appended to `particles`.
-  private addRapierParticle(x: number, y: number, vx: number, vy: number, angle = 0, angvel = 0) {
-    const radius = this.settings.particleRadius;
+  // Dot `id` has its own radius (`Size spread`); every dot has one density,
+  // a `Size` dot weighing `Weight`.
+  private addRapierParticle(x: number, y: number, vx: number, vy: number, angle: number, angvel: number, id: number) {
+    const radius = this.radiusOf(id);
+    const size = this.settings.particleRadius;
     const particleFilter = this.particleCollisionFilter();
     const body = this.world.createRigidBody(
       this.rapier.RigidBodyDesc.dynamic()
@@ -1245,7 +1322,7 @@ export class DotpingPhysicsWorld {
 
     const collider = this.world.createCollider(
       this.rapier.ColliderDesc.ball(radius)
-        .setDensity(this.settings.particleMass / Math.max(Math.PI * radius * radius, 1))
+        .setDensity(this.settings.particleMass / Math.max(Math.PI * size * size, 1))
         .setRestitution(this.material().contactRestitution)
         .setFriction(this.settings.particleFriction)
         .setActiveEvents(this.rapier.ActiveEvents.COLLISION_EVENTS)
@@ -1268,9 +1345,10 @@ export class DotpingPhysicsWorld {
     for (let i = 0; i < count; i += 1) {
       const existing = preserved?.[i];
       if (existing) {
+        const radius = this.radiusOf(i);
         positions.push({
-          x: clamp(existing.x, this.settings.particleRadius, this.widthValue - this.settings.particleRadius),
-          y: clamp(existing.y, this.settings.particleRadius, this.heightValue - this.settings.particleRadius),
+          x: clamp(existing.x, radius, this.widthValue - radius),
+          y: clamp(existing.y, radius, this.heightValue - radius),
           vx: existing.vx,
           vy: existing.vy,
           angle: existing.angle ?? 0,
@@ -1509,7 +1587,6 @@ export class DotpingPhysicsWorld {
   }
 
   private containParticles() {
-    const radius = this.settings.particleRadius;
     const grip = this.settings.wallFriction * this.settings.particleFriction;
     let recovered = 0;
     let outOfBounds = 0;
@@ -1519,6 +1596,7 @@ export class DotpingPhysicsWorld {
 
     for (let index = 0; index < this.particles.length; index += 1) {
       const particle = this.particles[index];
+      const radius = this.radiusOf(this.ids[index]);
       const position = particle.translation();
       const velocity = particle.linvel();
       const positionFinite = isFiniteVector(position);
@@ -1598,14 +1676,15 @@ export class DotpingPhysicsWorld {
   }
 
   private measureParticles(recoveredLastStep: number): ParticleDiagnostics {
-    const radius = this.settings.particleRadius;
     let visible = 0;
     let outOfBounds = 0;
     let nonFinite = 0;
     let maxSpeed = 0;
     let maxOutOfBoundsDistance = 0;
 
-    for (const particle of this.particles) {
+    for (let index = 0; index < this.particles.length; index += 1) {
+      const particle = this.particles[index];
+      const radius = this.radiusOf(this.ids[index]);
       const position = particle.translation();
       const velocity = particle.linvel();
       const positionFinite = isFiniteVector(position);
@@ -1716,7 +1795,9 @@ export class DotpingPhysicsWorld {
     const directionSign = this.settings.gravityMode === 'antigravity' ? -1 : 1;
     const center = this.controlBall.translation();
     const softening = Math.max(this.settings.controlBallRadius * 0.9, 1);
-    const contactDistance = this.settings.controlBallRadius + this.settings.particleRadius;
+    const sized = this.radii.length > 0;
+    const size = this.settings.particleRadius;
+    let contactDistance = this.settings.controlBallRadius + this.settings.particleRadius;
     // `fade` (default): gravity fades to 0 over the last 4 dot radii, so a
     // touching dot does not press on the Ball and friction cannot turn it.
     // `Gravity core` (Mode card): one formula for every dot, without the
@@ -1725,10 +1806,19 @@ export class DotpingPhysicsWorld {
       ? gravityCoreRadius(this.settings.controlBallRadius, this.settings.gravityCoreRadius)
       : 0;
     const fade = core === 0;
-    const contactReliefDistance = this.settings.particleRadius * 4;
+    let contactReliefDistance = this.settings.particleRadius * 4;
+    let mass = dotMass;
 
     for (let index = 0; index < this.particles.length; index += 1) {
       const particle = this.particles[index];
+      if (sized) {
+        // The dot's own size and mass (`Size spread`); the pull itself is
+        // the same for every dot, as gravity is.
+        const radius = this.radii[this.ids[index]];
+        contactDistance = this.settings.controlBallRadius + radius;
+        contactReliefDistance = radius * 4;
+        mass = dotMass * massScale(radius, size);
+      }
       const pos = particle.translation();
       const velocity = particle.linvel();
       const dx = center.x - pos.x;
@@ -1755,8 +1845,8 @@ export class DotpingPhysicsWorld {
       const next = limitVelocity({ x: velocity.x + ax * dt, y: velocity.y + ay * dt }, VELOCITY_COMBI_MAX_SPEED);
 
       particle.setLinvel(next, true);
-      reactionKickX += (next.x - velocity.x) * dotMass;
-      reactionKickY += (next.y - velocity.y) * dotMass;
+      reactionKickX += (next.x - velocity.x) * mass;
+      reactionKickY += (next.y - velocity.y) * mass;
     }
     if (reaction) {
       // The Ball takes the dots' own speed cap along the pull, so a Ball far
@@ -2101,6 +2191,7 @@ function needsWorldRebuild(previous: DotpingSettings, next: DotpingSettings) {
     previous.collisionMode !== next.collisionMode ||
     previous.particleCount !== next.particleCount ||
     previous.particleRadius !== next.particleRadius ||
+    previous.particleSizeSpread !== next.particleSizeSpread ||
     previous.controlBallRadius !== next.controlBallRadius ||
     previous.controlBallMass !== next.controlBallMass ||
     previous.rapierLengthUnit !== next.rapierLengthUnit ||

@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  ATTACK_TEST_OPTIONS,
-  DEFAULT_ATTACK_TEST_MODE,
+  ATTACK_CURVE_OPTIONS,
+  DEFAULT_ATTACK_CURVE,
   DEFAULT_LOOKAHEAD_MS,
   DEFAULT_STEAL_FADE_MS,
   DEFAULT_TRIGGER_TEST_MODE,
@@ -11,9 +11,10 @@ import {
   STEAL_FADE_OPTIONS,
   TRIGGER_TEST_OPTIONS,
   computeStartOffsets,
-  resolveAttackShape,
+  impactEnvelope,
   resolveTriggerTiming,
 } from '../.test-build/audio/triggerTiming.js';
+import { releaseFromSoundLength } from '../.test-build/sim/presets.js';
 
 test('trigger test modes resolve to shape and window', () => {
   assert.deepEqual(TRIGGER_TEST_OPTIONS.map(([mode]) => mode), ['tight-0', 'even-16', 'random-step']);
@@ -23,11 +24,11 @@ test('trigger test modes resolve to shape and window', () => {
   assert.deepEqual(resolveTriggerTiming('random-step'), { shape: 'random', spreadMs: 1000 / 60 });
 });
 
-test('utility audio tuning defaults to 1ms steal fade and linear 1ms attack', () => {
+test('utility audio tuning defaults to 1ms steal fade and a linear attack curve', () => {
   assert.equal(DEFAULT_STEAL_FADE_MS, 1);
-  assert.equal(DEFAULT_ATTACK_TEST_MODE, 'linear-1');
+  assert.equal(DEFAULT_ATTACK_CURVE, 'linear');
   assert.ok(STEAL_FADE_OPTIONS.some(([value]) => value === DEFAULT_STEAL_FADE_MS));
-  assert.ok(ATTACK_TEST_OPTIONS.some(([value]) => value === DEFAULT_ATTACK_TEST_MODE));
+  assert.deepEqual(ATTACK_CURVE_OPTIONS.map(([value]) => value), ['linear', 'exponential']);
 });
 
 test('tight timing starts every impact at zero', () => {
@@ -78,11 +79,22 @@ test('a single impact always starts immediately', () => {
   }
 });
 
-test('attack test modes resolve to curve and length', () => {
-  assert.deepEqual(resolveAttackShape('exp-1'), { curve: 'exponential', ms: 1 });
-  assert.deepEqual(resolveAttackShape('linear-1'), { curve: 'linear', ms: 1 });
-  assert.deepEqual(resolveAttackShape('linear-2'), { curve: 'linear', ms: 2 });
-  assert.deepEqual(resolveAttackShape('linear-4'), { curve: 'linear', ms: 4 });
+test('an impact rises for its Attack, then falls for its Release, and lasts both', () => {
+  assert.deepEqual(impactEnvelope(1, 149), { attack: 0.001, total: 0.15 });
+  assert.deepEqual(impactEnvelope(200, 1000), { attack: 0.2, total: 1.2 });
+  // A longer Attack does not shorten the fall.
+  const short = impactEnvelope(1, 100);
+  const long = impactEnvelope(50, 100);
+  assert.ok(Math.abs((short.total - short.attack) - (long.total - long.attack)) < 1e-12);
+});
+
+test('an old Sound Len. read as Release keeps the old envelope: same rise, same end', () => {
+  // Before: rise min(1 ms, L), fall to silence at L (same curve, same floor).
+  for (const length of [2, 5.741164622073276, 83.17637711026713, 150, 999.9999999999998, 1000]) {
+    const envelope = impactEnvelope(1, releaseFromSoundLength(length));
+    assert.equal(envelope.attack, Math.min(1, length) / 1000, String(length));
+    assert.ok(Math.abs(envelope.total - length / 1000) < 1e-12, String(length));
+  }
 });
 
 test('lookahead defaults to 20ms and keeps 0ms for comparison', () => {

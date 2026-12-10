@@ -143,6 +143,7 @@ export class PixiRenderer {
   private particleSkin: ParticleSkinChoice = 'off';
   private particleSkinColor: ParticleSkinColor = 'tint';
   private particleSkinGloss = true;
+  private particleSkinSeed: number | null = null;
   // The skin made last, as `<choice>:<color>:<gloss>`.
   private ballSkinKey = 'off';
   private ballSkinSpinBlur = true;
@@ -275,6 +276,7 @@ export class PixiRenderer {
     this.ballAfterglow.erasers.addChild(this.ballFootprint);
     this.afterglow.erasers.addChild(this.ballFootprintOverDots);
     this.spriteParticles = new SpriteParticleLayer(this.particleRimWidthPercent, this.rayDrawing);
+    this.spriteParticles.fixSkinSeed(this.particleSkinSeed);
     this.spriteParticles.setSkin(this.particleSkin === 'off' ? null : this.particleSkin, this.particleSkinColor, this.particleSkinGloss);
     this.afterglow.prestamps.addChild(this.spriteParticles.prestamps);
     this.afterglow.stamps.addChild(this.spriteParticles.stamps);
@@ -461,12 +463,24 @@ export class PixiRenderer {
     return `${skin.label} spin_blur=${this.ballSkinSpinBlur ? arc.toFixed(3) : 'off'}`;
   }
 
-  // The dots' marble prototype (`?pskin=`, `?pskincolor=`).
+  // The dots' skin (`Skin` on the Particles card, `?pskin=`).
   setParticleSkin(choice: ParticleSkinChoice, color: ParticleSkinColor, gloss: boolean) {
     this.particleSkin = choice;
     this.particleSkinColor = color;
     this.particleSkinGloss = gloss;
     this.spriteParticles?.setSkin(choice === 'off' ? null : choice, color, gloss);
+  }
+
+  // A new draw of which dot shows which stone, for a recipe skin (a preset
+  // opened, spec `Proposed: recipe skins on the dots`).
+  drawParticleSkinAnew() {
+    this.spriteParticles?.drawSkinAnew();
+  }
+
+  // `?pseed=`: one fixed draw, for checks and screenshots (null: random).
+  fixParticleSkinSeed(seed: number | null) {
+    this.particleSkinSeed = seed;
+    this.spriteParticles?.fixSkinSeed(seed);
   }
 
   // For the debug overlay: `swirl:tint texels=90` (with ` gloss=off`), or
@@ -534,6 +548,7 @@ export class PixiRenderer {
     const glowTargets = brightness > 0 ? this.ensureParticleGlowTargets(count) : null;
     const leaderVisible = this.particleLeaderVisible && count > 0;
     layer.setPixelScale(this.app.stage.scale.x * this.app.renderer.resolution);
+    layer.setSkinRadius(snapshot.particleRadiusMax);
     layer.setCount(count);
 
     for (let index = 0; index < count; index += 1) {

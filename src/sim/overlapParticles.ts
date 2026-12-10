@@ -87,6 +87,11 @@ export class OverlapParticles {
   // Relative speed before that push. Rapier reports a contact the step
   // before it resolves it, so its event energy is the approach speed.
   readonly ballHitEnergy: Float64Array;
+  // `Size spread`: each particle's own radius, and `(Size / radius)²`, by
+  // which its inverse mass differs from a `Size` dot's (one density). Null
+  // while every dot is `Size`: the params' radius and mass then hold.
+  radius: Float64Array | null = null;
+  invMassScale: Float64Array | null = null;
   private readonly impactWalk: BallImpactWalk;
   // Contact scratch, reused every step.
   private contactIndex = new Int32Array(64);
@@ -122,6 +127,22 @@ export class OverlapParticles {
     this.y[index] = y;
     this.vx[index] = vx;
     this.vy[index] = vy;
+  }
+
+  // Gives each particle its own radius (see `radius`); `size` is `Size`.
+  setSizes(radii: ArrayLike<number> | null, size: number) {
+    if (!radii) {
+      this.radius = null;
+      this.invMassScale = null;
+      return;
+    }
+    this.radius = new Float64Array(this.count);
+    this.invMassScale = new Float64Array(this.count);
+    for (let index = 0; index < this.count; index += 1) {
+      const r = radii[index];
+      this.radius[index] = r;
+      this.invMassScale[index] = r > 0 ? (size * size) / (r * r) : 1;
+    }
   }
 
   // `impact`, instead of `solveBall`: damping, then the whole step of the Ball,
@@ -176,25 +197,30 @@ export class OverlapParticles {
     }
     // Rapier's default `Average` combine rule.
     const friction = (ball.friction + params.friction) * 0.5;
-    const left = params.radius;
-    const top = params.radius;
-    const right = Math.max(params.width - params.radius, left);
-    const bottom = Math.max(params.height - params.radius, top);
+    const radii = this.radius;
+    const invScales = this.invMassScale;
     let bvx = ball.vx;
     let bvy = ball.vy;
     let bw = ball.angvel;
     // Spin terms. A tangential impulse j at the contact point changes the
     // particle's spin by -r j / I_p and the Ball's by -R j / I_b; the contact
     // point's sliding speed then changes by j x tangentMass^-1.
-    const r = params.radius;
     const R = ball.radius;
-    const invInertiaParticle = r > 0 ? invParticle / (DISC_INERTIA * r * r) : 0;
     const invInertiaBall = R > 0 ? invBall / (DISC_INERTIA * R * R) : 0;
-    const invTangent = invSum + r * r * invInertiaParticle + R * R * invInertiaBall;
 
     for (let pass = 0; pass < OVERLAP_ITERATIONS; pass += 1) {
       for (let c = 0; c < contacts; c += 1) {
         const index = this.contactIndex[c];
+        // The particle's own size and mass (`Size spread`).
+        const r = radii ? radii[index] : params.radius;
+        const invP = invScales ? invParticle * invScales[index] : invParticle;
+        const invPair = invScales ? invBall + invP : invSum;
+        const invInertiaParticle = r > 0 ? invP / (DISC_INERTIA * r * r) : 0;
+        const invTangent = invPair + r * r * invInertiaParticle + R * R * invInertiaBall;
+        const left = r;
+        const top = r;
+        const right = Math.max(params.width - r, left);
+        const bottom = Math.max(params.height - r, top);
         const nx = this.contactNx[c];
         const ny = this.contactNy[c];
         const wx = this.vx[index] - bvx;
@@ -204,7 +230,7 @@ export class OverlapParticles {
         // the target allows. Accumulated impulse stays >= 0.
         const vn = wx * nx + wy * ny;
         const previousJn = this.contactJn[c];
-        const jn = Math.max(previousJn + (this.contactTarget[c] - vn) / invSum, 0);
+        const jn = Math.max(previousJn + (this.contactTarget[c] - vn) / invPair, 0);
         const dn = jn - previousJn;
         this.contactJn[c] = jn;
 
@@ -231,8 +257,8 @@ export class OverlapParticles {
         // so a particle pinned at a wall stops the Ball, as Rapier solves it.
         const px = this.x[index];
         const py = this.y[index];
-        this.vx[index] = clamp(this.vx[index] + ix * invParticle, (left - px) / dt, (right - px) / dt);
-        this.vy[index] = clamp(this.vy[index] + iy * invParticle, (top - py) / dt, (bottom - py) / dt);
+        this.vx[index] = clamp(this.vx[index] + ix * invP, (left - px) / dt, (right - px) / dt);
+        this.vy[index] = clamp(this.vy[index] + iy * invP, (top - py) / dt, (bottom - py) / dt);
       }
     }
 
@@ -254,6 +280,13 @@ export class OverlapParticles {
     let ballToiNy = 0;
     for (let c = 0; c < contacts; c += 1) {
       const index = this.contactIndex[c];
+      const r = radii ? radii[index] : params.radius;
+      const invP = invScales ? invParticle * invScales[index] : invParticle;
+      const invPair = invScales ? invBall + invP : invSum;
+      const left = r;
+      const top = r;
+      const right = Math.max(params.width - r, left);
+      const bottom = Math.max(params.height - r, top);
       if (this.contactJn[c] > 0) {
         this.ballPushed[index] = 1;
         this.ballHitEnergy[index] = this.contactEnergy[c];
@@ -285,9 +318,9 @@ export class OverlapParticles {
       if (this.contactDepth[c] <= 0 || depth <= 0) {
         continue;
       }
-      const push = (depth * OVERLAP_PUSH_OUT) / invSum;
-      const wantX = this.x[index] + nx * push * invParticle;
-      const wantY = this.y[index] + ny * push * invParticle;
+      const push = (depth * OVERLAP_PUSH_OUT) / invPair;
+      const wantX = this.x[index] + nx * push * invP;
+      const wantY = this.y[index] + ny * push * invP;
       const gotX = clamp(wantX, left, right);
       const gotY = clamp(wantY, top, bottom);
       this.x[index] = gotX;
@@ -319,18 +352,30 @@ export class OverlapParticles {
     params: OverlapParams,
     impacts: OverlapImpact[],
   ) {
-    const r = params.radius;
-    const left = r;
-    const top = r;
-    const right = params.width - r;
-    const bottom = params.height - r;
-    const narrowX = right <= left;
-    const narrowY = bottom <= top;
+    const radii = this.radius;
+    let r = params.radius;
+    let left = r;
+    let top = r;
+    let right = params.width - r;
+    let bottom = params.height - r;
+    let narrowX = right <= left;
+    let narrowY = bottom <= top;
     const bounce = params.wallRestitution;
     const grip = (params.wallFriction ?? 0) * params.friction;
-    const touchLimit = ball ? ball.radius + r + TOUCH_DISTANCE : 0;
+    let touchLimit = ball ? ball.radius + r + TOUCH_DISTANCE : 0;
 
     for (let index = 0; index < this.count; index += 1) {
+      if (radii) {
+        // The particle's own size (`Size spread`).
+        r = radii[index];
+        left = r;
+        top = r;
+        right = params.width - r;
+        bottom = params.height - r;
+        narrowX = right <= left;
+        narrowY = bottom <= top;
+        touchLimit = ball ? ball.radius + r + TOUCH_DISTANCE : 0;
+      }
       let x = this.x[index] + this.vx[index] * dt;
       let y = this.y[index] + this.vy[index] * dt;
       let vx = this.vx[index];
@@ -438,11 +483,15 @@ export class OverlapParticles {
   // step (a swept test, so a fast Ball cannot skip a particle), with the
   // contact normal and the target normal speed.
   private findBallContacts(dt: number, ball: OverlapBall, params: OverlapParams) {
-    const sumR = ball.radius + params.radius;
+    const radii = this.radius;
+    let sumR = ball.radius + params.radius;
     const e = params.restitution;
     let contacts = 0;
 
     for (let index = 0; index < this.count; index += 1) {
+      if (radii) {
+        sumR = ball.radius + radii[index];
+      }
       const px = this.x[index] - ball.x;
       const py = this.y[index] - ball.y;
       const mx = (this.vx[index] - ball.vx) * dt;

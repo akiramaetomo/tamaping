@@ -2008,48 +2008,77 @@ button:disabled {
   }
 }
 
-/* The Particles card's `Skin` row: the design on the row itself, then its
-   colours and `Gloss` on the lines under it, each in the select column so
-   they line up with `Skin` and `Color` (spec `Proposed: one skin vocabulary
-   for the Ball and the dots`, layout). The columns repeat those of
-   `.hud__control--select` at each width. */
+/* The `Skin` row on the Ball and Particles cards: the design's select and,
+   beside it, the colours' select; `Gloss` on the line under it, under the
+   design's select. On desktop the label column is that of
+   `.hud__control--select`, so the design lines up with `Color`; on a phone
+   the label column is narrow so that both selects fit (user, 2026-12-10).
+   The colours' select keeps 16px from the design's for its pick dot. */
+.hud__skin-main,
 .hud__skin-sub {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(112px, 0.75fr) minmax(148px, 1.25fr);
-  gap: 6px;
+  grid-template-columns: 40px minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 8px;
   align-items: center;
+  min-height: 34px;
 }
 
-.hud__skin-sub > * {
-  grid-column: 2;
+/* The design's row lends its label and select to the line's grid; its pick
+   dot then sits at the line's left edge. */
+.hud__skin-main > .hud__control--select:first-child {
+  display: contents;
 }
 
-.hud__skin-sub > .hud__control--select {
+.hud__skin-main > .hud__control--select:first-child > span {
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+}
+
+.hud__skin-main .hud__select {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  padding: 0 2px 0 6px;
+}
+
+.hud__skin-main > .hud__control--select + .hud__control--select {
   display: flex;
   align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  padding-left: 8px;
 }
 
 /* The colours' select has no label of its own on the card. */
-.hud__skin-sub > .hud__control--select > span:empty {
+.hud__skin-main > .hud__control--select > span:empty {
   display: none;
 }
 
+.hud__skin-sub::before {
+  content: '';
+}
+
 .hud__skin-sub > .hud__toggle {
+  grid-column: 2 / 4;
   justify-content: start;
   gap: 10px;
 }
 
+/* The pinned panel's columns, as for its other select rows. */
+.pinned-settings .hud__skin-main,
 .pinned-settings .hud__skin-sub {
-  grid-template-columns: minmax(118px, 0.72fr) minmax(150px, 1.28fr);
+  grid-template-columns: minmax(118px, 0.72fr) minmax(0, 0.64fr) minmax(0, 0.64fr);
 }
 
 @media (min-width: 761px) {
+  .hud__skin-main,
   .hud__skin-sub {
-    grid-template-columns: minmax(160px, 0.45fr) minmax(384px, 1.55fr);
-    gap: 4px 8px;
+    grid-template-columns: minmax(160px, 0.45fr) minmax(0, 0.8fr) minmax(0, 0.75fr);
   }
 
+  .pinned-settings .hud__skin-main,
   .pinned-settings .hud__skin-sub {
-    grid-template-columns: minmax(136px, 0.58fr) minmax(230px, 1.22fr);
+    grid-template-columns: minmax(136px, 0.58fr) minmax(0, 0.61fr) minmax(0, 0.61fr);
   }
 }

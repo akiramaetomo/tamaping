@@ -28,6 +28,11 @@ export type PerfDebugSnapshot = {
   spin?: SpinDebug;
   particleCount: number;
   particleRadius: number;
+  // `Size spread`, shown only when above 0: the spread, the smallest and
+  // largest dot radius, and the draw (`?pseed=` repeats it).
+  particleSizeSpread?: number;
+  particleRadiusRange?: { min: number; max: number };
+  particleSizeSeed?: number;
   particleRimWidth: number;
   particleBrightnessResponse: number;
   colliderCount: number;
@@ -80,6 +85,11 @@ export type PhysicsDebugSnapshot = {
   // How the Ball is spun (Ball card); see `spinInputLines`.
   spin?: SpinDebug;
   particleCount: number;
+  // `Size spread`, as on the perf profile; shown only when above 0.
+  particleRadius?: number;
+  particleSizeSpread?: number;
+  particleRadiusRange?: { min: number; max: number };
+  particleSizeSeed?: number;
   particleDiagnostics: ParticleDiagnostics;
   fixedStepsLastFrame: number;
   averageStepMs: number;
@@ -278,6 +288,9 @@ export function createPhysicsDebugLines(snapshot: PhysicsDebugSnapshot) {
     ...(snapshot.gravityReaction ? ['gravity_reaction=on'] : []),
     ...spinInputLines(snapshot.spin),
     `dots=${snapshot.particleCount}`,
+    ...((snapshot.particleSizeSpread ?? 0) > 0
+      ? [`dot_size=${snapshot.particleRadius ?? 0}${sizeSpreadText(snapshot)}`]
+      : []),
     `visible_dots=${particleDiagnostics.visible}`,
     `out_of_bounds_dots=${particleDiagnostics.outOfBounds}`,
     `nonfinite_dots=${particleDiagnostics.nonFinite}`,
@@ -392,7 +405,7 @@ export function createPerfDebugLines(snapshot: PerfDebugSnapshot) {
     ...(snapshot.gravityReaction ? ['gravity_reaction=on'] : []),
     ...spinInputLines(snapshot.spin),
     `dots=${snapshot.particleCount}`,
-    `dot_size=${snapshot.particleRadius}`,
+    `dot_size=${snapshot.particleRadius}${sizeSpreadText(snapshot)}`,
     `rim_width=${snapshot.particleRimWidth}`,
     `bright=${snapshot.particleBrightnessResponse}`,
     `colliders=${snapshot.colliderCount}`,
@@ -476,14 +489,14 @@ export function createAudioDebugLines(
     `audio_ball_wave=${audio.ballWaveform}`,
     `audio_ball_frequency_hz=${audio.ballFrequencyHz.toFixed(1)}`,
     `audio_ball_spread=${audio.ballFrequencySpread.toFixed(2)}`,
-    `audio_ball_duration_ms=${audio.ballDurationMs.toFixed(1)}`,
+    `audio_ball_release_ms=${audio.ballReleaseMs.toFixed(1)}`,
     `audio_ball_frequency_cursor=${audio.ballFrequencyCursor}`,
     `audio_particle_wave=${audio.particleWaveform}`,
     `audio_particle_frequency_hz=${audio.particleFrequencyHz.toFixed(1)}`,
     `audio_particle_spread=${audio.particleFrequencySpread.toFixed(2)}`,
-    `audio_particle_duration_ms=${audio.particleDurationMs.toFixed(1)}`,
+    `audio_particle_release_ms=${audio.particleReleaseMs.toFixed(1)}`,
     `audio_particle_frequency_cursor=${audio.particleFrequencyCursor}`,
-    `audio_attack_ms=${audio.attackMs.toFixed(1)}`,
+    `audio_attack_ms=${audio.ballAttackMs.toFixed(1)}/${audio.particleAttackMs.toFixed(1)}`,
     `audio_attack_curve=${audio.attackCurve}`,
     `audio_raw_impacts=${audio.lastRawImpacts}`,
     `audio_selected_impacts=${audio.lastSelectedImpacts}`,
@@ -595,4 +608,20 @@ export function gravityLabel(mode: GravityMode) {
 
 export function formatDiagnosticNumber(value: number, digits: number) {
   return Number.isFinite(value) ? value.toFixed(digits) : 'n/a';
+}
+
+// ` size_spread=0.50 r=5.7-11.3 size_seed=1234` while `Size spread` is on.
+function sizeSpreadText(snapshot: {
+  particleSizeSpread?: number;
+  particleRadiusRange?: { min: number; max: number };
+  particleSizeSeed?: number;
+}) {
+  const spread = snapshot.particleSizeSpread ?? 0;
+  if (!(spread > 0)) {
+    return '';
+  }
+  const range = snapshot.particleRadiusRange;
+  const radii = range ? ` r=${range.min.toFixed(1)}-${range.max.toFixed(1)}` : '';
+  const seed = snapshot.particleSizeSeed !== undefined ? ` size_seed=${snapshot.particleSizeSeed}` : '';
+  return ` size_spread=${spread.toFixed(2)}${radii}${seed}`;
 }

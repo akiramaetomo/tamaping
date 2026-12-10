@@ -187,7 +187,7 @@ export function wallPressFromUrl(params: URLSearchParams): WallPress | null {
   return value === 'on' || value === 'accel' || value === 'off' ? value : null;
 }
 
-// `?skin=swirl|catseye|onionskin|strobe|off` (`ballSkin`); also read by
+// `?skin=glass|swirl|catseye|onionskin|granite|marblestone|pebble|fur|strobe|off` (`ballSkin`); also read by
 // `Spin Lab`. Null when absent or unknown.
 export function ballSkinFromUrl(params: URLSearchParams): BallSkinChoice | null {
   const value = params.get('skin')?.trim().toLowerCase();
@@ -217,11 +217,23 @@ export function skinFromUrlParams(params: URLSearchParams): Partial<SkinSettings
   return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
 }
 
-// `?pskin=glass|swirl|catseye|off` (`particleSkin`). Null when absent or
-// unknown.
+// `?pskin=glass|swirl|catseye|onionskin|granite|marblestone|pebble|fur|strobe|off`
+// (`particleSkin`). Null when absent or unknown.
 export function particleSkinFromUrl(params: URLSearchParams): ParticleSkinChoice | null {
   const value = params.get('pskin')?.trim().toLowerCase();
   return PARTICLE_SKIN_CHOICES.includes(value as ParticleSkinChoice) ? (value as ParticleSkinChoice) : null;
+}
+
+// `?pseed=<whole number from 1>`: one fixed draw of which dot shows which
+// stone of a recipe skin, for checks and screenshots. Not a setting, not
+// in presets. Null when absent or not such a number.
+export function particleSkinSeedFromUrl(params: URLSearchParams): number | null {
+  const value = params.get('pseed')?.trim();
+  if (!value || !/^[0-9]+$/.test(value)) {
+    return null;
+  }
+  const seed = Number(value);
+  return seed >= 1 && seed <= 0xffffffff ? seed : null;
 }
 
 // `?gloss=on|off`, `?pgloss=on|off`. Null when absent or unknown.

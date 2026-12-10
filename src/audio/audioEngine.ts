@@ -1,15 +1,14 @@
 import type { ImpactEvent } from '../sim/physicsWorld';
 import { SETTING_RANGES, type AudioWaveform, type DotpingSettings } from '../sim/settings';
 import {
-  DEFAULT_ATTACK_TEST_MODE,
+  DEFAULT_ATTACK_CURVE,
   DEFAULT_LOOKAHEAD_MS,
   DEFAULT_STEAL_FADE_MS,
   DEFAULT_TRIGGER_TEST_MODE,
   computeStartOffsets,
-  resolveAttackShape,
+  impactEnvelope,
   resolveTriggerTiming,
   type AttackCurve,
-  type AttackTestMode,
   type LookaheadMs,
   type StealFadeMs,
   type TriggerShape,
@@ -29,11 +28,13 @@ type AudioTuning = Pick<
   | 'audioBallWaveform'
   | 'audioBallFrequencyHz'
   | 'audioBallFrequencySpread'
-  | 'audioBallDurationMs'
+  | 'audioBallAttackMs'
+  | 'audioBallReleaseMs'
   | 'audioParticleWaveform'
   | 'audioParticleFrequencyHz'
   | 'audioParticleFrequencySpread'
-  | 'audioParticleDurationMs'
+  | 'audioParticleAttackMs'
+  | 'audioParticleReleaseMs'
   | 'audioBallVolume'
   | 'audioParticleVolume'
 >;
@@ -72,14 +73,15 @@ export type AudioDiagnostics = {
   ballWaveform: AudioWaveform;
   ballFrequencyHz: number;
   ballFrequencySpread: number;
-  ballDurationMs: number;
+  ballReleaseMs: number;
   ballFrequencyCursor: number;
   particleWaveform: AudioWaveform;
   particleFrequencyHz: number;
   particleFrequencySpread: number;
-  particleDurationMs: number;
+  particleReleaseMs: number;
   particleFrequencyCursor: number;
-  attackMs: number;
+  ballAttackMs: number;
+  particleAttackMs: number;
   attackCurve: AttackCurve;
   lastRawImpacts: number;
   lastSelectedImpacts: number;
@@ -154,7 +156,10 @@ type FamilyTuning = {
   waveform: AudioWaveform;
   frequencyHz: number;
   frequencySpread: number;
-  durationSeconds: number;
+  // `Release`: the fall of each voice from its peak to silence, ms.
+  releaseMs: number;
+  // `Attack`: the rise of each voice, ms. A voice lasts `Attack` + `Release`.
+  attackMs: number;
   // `Volume`: a gain factor on every voice of the family (0 = `Off`).
   volume: number;
   frequencyTable: number[];
@@ -163,7 +168,8 @@ type FamilyTuning = {
 
 const [MIN_FREQUENCY_HZ, MAX_FREQUENCY_HZ] = SETTING_RANGES.audioFrequencyHz;
 const [MIN_FREQUENCY_SPREAD, MAX_FREQUENCY_SPREAD] = SETTING_RANGES.audioFrequencySpread;
-const [MIN_DURATION_MS, MAX_DURATION_MS] = SETTING_RANGES.audioDurationMs;
+const [MIN_ATTACK_MS, MAX_ATTACK_MS] = SETTING_RANGES.audioAttackMs;
+const [MIN_RELEASE_MS, MAX_RELEASE_MS] = SETTING_RANGES.audioReleaseMs;
 const FREQUENCY_TABLE_SIZE = 18;
 const SILENCE_GAIN = 0.0001;
 const STOLEN_RATE_WINDOW_MS = 1000;
@@ -182,15 +188,15 @@ export class AudioEngine {
   private voices = 0;
   private activeVoices: ActiveVoice[] = [];
   private voiceId = 0;
-  private ballTuning: FamilyTuning = createFamilyTuning('triangle', 4000, 1, 150);
-  private particleTuning: FamilyTuning = createFamilyTuning('sine', 4000, 1, 150);
+  private ballTuning: FamilyTuning = createFamilyTuning('triangle', 4000, 1, 149);
+  private particleTuning: FamilyTuning = createFamilyTuning('sine', 4000, 1, 149);
   private readonly maxBallVoices = 4;
   private readonly maxParticleVoices = 16;
   private readonly maxTriggersPerFrame = 8;
   private readonly maxBallTriggersPerFrame = 1;
   private triggerTestMode: TriggerTestMode = DEFAULT_TRIGGER_TEST_MODE;
   private stealReleaseSeconds = DEFAULT_STEAL_FADE_MS / 1000;
-  private attackTestMode: AttackTestMode = DEFAULT_ATTACK_TEST_MODE;
+  private attackCurve: AttackCurve = DEFAULT_ATTACK_CURVE;
   private lookaheadSeconds = DEFAULT_LOOKAHEAD_MS / 1000;
   private lastObservedContextTime = -1;
   private clockSteps: number[] = [];
@@ -276,15 +282,16 @@ export class AudioEngine {
       ballWaveform: this.ballTuning.waveform,
       ballFrequencyHz: this.ballTuning.frequencyHz,
       ballFrequencySpread: this.ballTuning.frequencySpread,
-      ballDurationMs: this.ballTuning.durationSeconds * 1000,
+      ballReleaseMs: this.ballTuning.releaseMs,
       ballFrequencyCursor: this.ballTuning.frequencyCursor,
       particleWaveform: this.particleTuning.waveform,
       particleFrequencyHz: this.particleTuning.frequencyHz,
       particleFrequencySpread: this.particleTuning.frequencySpread,
-      particleDurationMs: this.particleTuning.durationSeconds * 1000,
+      particleReleaseMs: this.particleTuning.releaseMs,
       particleFrequencyCursor: this.particleTuning.frequencyCursor,
-      attackMs: resolveAttackShape(this.attackTestMode).ms,
-      attackCurve: resolveAttackShape(this.attackTestMode).curve,
+      ballAttackMs: this.ballTuning.attackMs,
+      particleAttackMs: this.particleTuning.attackMs,
+      attackCurve: this.attackCurve,
       lastRawImpacts: this.lastFrame.lastRawImpacts,
       lastSelectedImpacts: this.lastFrame.lastSelectedImpacts,
       lastSelectedBallVoices: this.lastFrame.lastSelectedBallVoices,
@@ -382,8 +389,8 @@ export class AudioEngine {
     this.stealReleaseSeconds = Math.max(fadeMs, 0) / 1000;
   }
 
-  setAttackTestMode(mode: AttackTestMode) {
-    this.attackTestMode = mode;
+  setAttackCurve(curve: AttackCurve) {
+    this.attackCurve = curve;
   }
 
   setLookaheadMs(lookaheadMs: LookaheadMs) {
@@ -424,14 +431,16 @@ export class AudioEngine {
       waveform: settings.audioBallWaveform,
       frequencyHz: settings.audioBallFrequencyHz,
       frequencySpread: settings.audioBallFrequencySpread,
-      durationMs: settings.audioBallDurationMs,
+      releaseMs: settings.audioBallReleaseMs,
+      attackMs: settings.audioBallAttackMs,
       volume: settings.audioBallVolume,
     });
     this.particleTuning = updateFamilyTuning(this.particleTuning, {
       waveform: settings.audioParticleWaveform,
       frequencyHz: settings.audioParticleFrequencyHz,
       frequencySpread: settings.audioParticleFrequencySpread,
-      durationMs: settings.audioParticleDurationMs,
+      releaseMs: settings.audioParticleReleaseMs,
+      attackMs: settings.audioParticleAttackMs,
       volume: settings.audioParticleVolume,
     });
   }
@@ -636,7 +645,8 @@ export class AudioEngine {
     const startTime = anchor + Math.max(startOffsetSeconds, 0);
     const { family, impact } = request;
     const tuning = this.tuningForFamily(family);
-    const duration = tuning.durationSeconds;
+    const envelope = impactEnvelope(tuning.attackMs, tuning.releaseMs);
+    const duration = envelope.total;
     const oscillator = context.createOscillator();
     const gain = context.createGain();
     const filter = context.createBiquadFilter();
@@ -667,10 +677,9 @@ export class AudioEngine {
 
     const volume = impactVolume(impact.energy) * tuning.volume;
     voice.volume = volume;
-    const attack = resolveAttackShape(this.attackTestMode);
-    const attackEnd = startTime + Math.min(attack.ms / 1000, duration);
+    const attackEnd = startTime + envelope.attack;
     gain.gain.setValueAtTime(SILENCE_GAIN, now);
-    if (attack.curve === 'linear') {
+    if (this.attackCurve === 'linear') {
       gain.gain.setValueAtTime(0, startTime);
       gain.gain.linearRampToValueAtTime(volume, attackEnd);
     } else {
@@ -917,14 +926,15 @@ function createFamilyTuning(
   waveform: AudioWaveform,
   frequencyHz: number,
   frequencySpread: number,
-  durationMs: number,
+  releaseMs: number,
 ): FamilyTuning {
   const spread = clamp(frequencySpread, MIN_FREQUENCY_SPREAD, MAX_FREQUENCY_SPREAD);
   return {
     waveform,
     frequencyHz: clamp(frequencyHz, MIN_FREQUENCY_HZ, MAX_FREQUENCY_HZ),
     frequencySpread: spread,
-    durationSeconds: clamp(durationMs, MIN_DURATION_MS, MAX_DURATION_MS) / 1000,
+    releaseMs: clamp(releaseMs, MIN_RELEASE_MS, MAX_RELEASE_MS),
+    attackMs: 1,
     volume: 1,
     frequencyTable: createFrequencyTable(spread),
     frequencyCursor: 0,
@@ -937,7 +947,8 @@ function updateFamilyTuning(
     waveform: AudioWaveform;
     frequencyHz: number;
     frequencySpread: number;
-    durationMs: number;
+    releaseMs: number;
+    attackMs: number;
     volume: number;
   },
 ): FamilyTuning {
@@ -946,15 +957,20 @@ function updateFamilyTuning(
   if (current.volume !== volume) {
     current = { ...current, volume };
   }
+  // `Attack` alone, too.
+  const attackMs = clamp(next.attackMs, MIN_ATTACK_MS, MAX_ATTACK_MS);
+  if (current.attackMs !== attackMs) {
+    current = { ...current, attackMs };
+  }
   const frequencyHz = clamp(next.frequencyHz, MIN_FREQUENCY_HZ, MAX_FREQUENCY_HZ);
   const frequencySpread = clamp(next.frequencySpread, MIN_FREQUENCY_SPREAD, MAX_FREQUENCY_SPREAD);
-  const durationSeconds = clamp(next.durationMs, MIN_DURATION_MS, MAX_DURATION_MS) / 1000;
+  const releaseMs = clamp(next.releaseMs, MIN_RELEASE_MS, MAX_RELEASE_MS);
 
   if (
     current.waveform === next.waveform &&
     current.frequencyHz === frequencyHz &&
     current.frequencySpread === frequencySpread &&
-    current.durationSeconds === durationSeconds
+    current.releaseMs === releaseMs
   ) {
     return current;
   }
@@ -963,7 +979,8 @@ function updateFamilyTuning(
     waveform: next.waveform,
     frequencyHz,
     frequencySpread,
-    durationSeconds,
+    releaseMs,
+    attackMs,
     volume,
     frequencyTable: frequencySpread === current.frequencySpread
       ? current.frequencyTable

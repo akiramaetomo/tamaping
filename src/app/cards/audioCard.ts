@@ -68,7 +68,7 @@ const AUDIO_PANELS: ReadonlyArray<[AudioPanelId, string]> = [
 ];
 
 // The Audio card: `Output`, the Ball / Particle / Spin tabs and one voice
-// panel per tab: the impact voices (Wave, Pitch, Spread, Sound Len.) and the
+// panel per tab: the impact voices (Wave, Pitch, Spread, Attack, Release) and the
 // Ball's spin sound (spec `Proposed: the spin sound in the main app`).
 // `Sound` goes in the heading.
 export function buildAudioCard(ctx: CardContext, deps: AudioCardDeps): AudioCard {
@@ -332,7 +332,7 @@ function wavePair(first: HTMLElement, second: HTMLElement) {
 }
 
 // `1000ms` is wider than a phone's usual value column; Pitch, Spread and
-// Sound Len. share the wider one so their sliders line up.
+// Attack, Release share the wider one so their sliders line up.
 const VOICE_VALUE_WIDTH = '3.6em';
 
 function voiceControls(ctx: CardContext, voice: Exclude<AudioPanelId, 'spin'>) {
@@ -343,14 +343,16 @@ function voiceControls(ctx: CardContext, voice: Exclude<AudioPanelId, 'spin'>) {
         waveform: 'audioBallWaveform',
         frequency: 'audioBallFrequencyHz',
         spread: 'audioBallFrequencySpread',
-        duration: 'audioBallDurationMs',
+        attack: 'audioBallAttackMs',
+        release: 'audioBallReleaseMs',
         volume: 'audioBallVolume',
       } as const
     : {
         waveform: 'audioParticleWaveform',
         frequency: 'audioParticleFrequencyHz',
         spread: 'audioParticleFrequencySpread',
-        duration: 'audioParticleDurationMs',
+        attack: 'audioParticleAttackMs',
+        release: 'audioParticleReleaseMs',
         volume: 'audioParticleVolume',
       } as const;
 
@@ -397,19 +399,37 @@ function voiceControls(ctx: CardContext, voice: Exclude<AudioPanelId, 'spin'>) {
         [keys.spread]: audioSpreadFromSlider(value),
       } as Partial<DotpingSettings>, false),
     })),
+    // `Attack` (spec `Proposed: an Attack for the impact sounds`): the rise
+    // of each impact, on the spin `Attack`'s scale. `Release` (was `Sound
+    // Len.`, id kept for My Panel rows): the fall from the peak to silence.
+    ctx.define(rangeSetting({
+      id: `audio.${voice}.attack`,
+      card: 'audio',
+      label: 'Attack',
+      panelLabel: `${prefix} attack`,
+      min: 0,
+      max: ATTACK_SLIDER_MAX,
+      step: 1,
+      slider: () => sliderFromAttack(ctx.settings()[keys.attack]),
+      format: () => formatMs(ctx.settings()[keys.attack]),
+      valueWidth: VOICE_VALUE_WIDTH,
+      onInput: (value) => ctx.update({
+        [keys.attack]: attackFromSlider(value),
+      } as Partial<DotpingSettings>, false),
+    })),
     ctx.define(rangeSetting({
       id: `audio.${voice}.length`,
       card: 'audio',
-      label: 'Sound Len.',
-      panelLabel: `${prefix} sound len.`,
+      label: 'Release',
+      panelLabel: `${prefix} release`,
       min: 0,
       max: AUDIO_UI_MAX,
       step: 1,
-      slider: () => sliderFromAudioDuration(ctx.settings()[keys.duration]),
-      format: () => formatAudioDuration(ctx.settings()[keys.duration]),
+      slider: () => sliderFromAudioDuration(ctx.settings()[keys.release]),
+      format: () => formatAudioDuration(ctx.settings()[keys.release]),
       valueWidth: VOICE_VALUE_WIDTH,
       onInput: (value) => ctx.update({
-        [keys.duration]: audioDurationFromSlider(value),
+        [keys.release]: audioDurationFromSlider(value),
       } as Partial<DotpingSettings>, false),
     })),
     volumeControl(ctx, voice, keys.volume, VOICE_VALUE_WIDTH),

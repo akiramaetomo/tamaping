@@ -51,26 +51,43 @@ export type WallPress = 'on' | 'accel' | 'off';
 // code-drawn marbles (`render/marble.ts`), the strobe disc
 // (`render/strobeDisc.ts`) and, in `Palette colors`, the dots' simple
 // designs at the Ball's size (`render/dotMarble.ts`). `glass` exists only
-// as a simple design.
-export type BallSkinChoice = 'off' | 'glass' | 'swirl' | 'catseye' | 'onionskin' | 'strobe';
-export const BALL_SKIN_CHOICES: readonly BallSkinChoice[] = ['off', 'glass', 'swirl', 'catseye', 'onionskin', 'strobe'];
-// The dots' marble prototype (`?pskin=`, spec `Proposed: marble for the
-// dots`): designs drawn for small sizes, and where their colour comes from.
-export type ParticleSkinChoice = 'off' | 'glass' | 'swirl' | 'catseye' | 'onionskin' | 'strobe';
-export const PARTICLE_SKIN_CHOICES: readonly ParticleSkinChoice[] = ['off', 'glass', 'swirl', 'catseye', 'onionskin', 'strobe'];
+// as a simple design. `granite`, `marblestone`, `pebble` and `fur` are
+// recipe skins (`render/recipeSkin.ts`), in their own colours only (spec
+// `Proposed: recipe skins in the Ball card's Skin`).
+export type RecipeSkinChoice = 'granite' | 'marblestone' | 'pebble' | 'fur';
+export const RECIPE_SKIN_CHOICES: readonly RecipeSkinChoice[] = ['granite', 'marblestone', 'pebble', 'fur'];
+export type BallSkinChoice = 'off' | 'glass' | 'swirl' | 'catseye' | 'onionskin' | RecipeSkinChoice | 'strobe';
+export const BALL_SKIN_CHOICES: readonly BallSkinChoice[] = [
+  'off', 'glass', 'swirl', 'catseye', 'onionskin', ...RECIPE_SKIN_CHOICES, 'strobe',
+];
+// The dots' skins: the Ball's list (spec `Proposed: recipe skins on the
+// dots, each dot its own stone`). The marbles are drawn for small sizes
+// (`render/dotMarble.ts`); on the dots each recipe skin shows several
+// stones of its kind (`render/dotRecipeSkin.ts`).
+export type ParticleSkinChoice = BallSkinChoice;
+export const PARTICLE_SKIN_CHOICES: readonly ParticleSkinChoice[] = BALL_SKIN_CHOICES;
 // Where a skin's colours come from, on both cards: `tint` (`Palette
 // colors`) the design in greys, tinted by the card's `Color`; `own`
-// (`Marble colors`) the marble's own colours.
+// (`Own colors`) the marble's own colours.
 export type ParticleSkinColor = 'tint' | 'own';
 export type SkinColor = ParticleSkinColor;
 export const PARTICLE_SKIN_COLORS: readonly ParticleSkinColor[] = ['tint', 'own'];
 
 // The colour way a skin is drawn in, which is the chosen one unless the
 // design has only one: `Glass` exists only in `Palette colors` (spec
-// `Proposed: one skin vocabulary for the Ball and the dots`). Null for a
-// design whose colours can be chosen.
+// `Proposed: one skin vocabulary for the Ball and the dots`); the recipe
+// skins only in their own. Null for a design whose colours can be chosen.
 export function fixedSkinColor(skin: BallSkinChoice | ParticleSkinChoice): SkinColor | null {
-  return skin === 'glass' ? 'tint' : null;
+  return skin === 'glass' ? 'tint' : isRecipeSkin(skin) ? 'own' : null;
+}
+
+export function isRecipeSkin(skin: BallSkinChoice | ParticleSkinChoice): skin is RecipeSkinChoice {
+  return (RECIPE_SKIN_CHOICES as readonly string[]).includes(skin);
+}
+
+// Skins without a white highlight, on which `Gloss` has no effect.
+export function skinHasGloss(skin: BallSkinChoice | ParticleSkinChoice) {
+  return skin !== 'pebble' && skin !== 'fur';
 }
 // Drawn body shape. Physics stays circular. `fish` is a fish seen from
 // above with a fixed tail; `sparkle` is the Rays X as a fixed body.
@@ -107,6 +124,7 @@ export const SETTING_RANGES = {
   linearDamping: [0, 100],
   particleCount: [0, 10000],
   particleRadius: [2, 100],
+  particleSizeSpread: [0, 1],
   particleRimWidth: [5, 100],
   particleMass: [0.01, 100],
   particleBrightnessResponse: [0, 100],
@@ -115,7 +133,15 @@ export const SETTING_RANGES = {
   gravityCoreRadius: [10, 400],
   audioFrequencyHz: [30, 10000],
   audioFrequencySpread: [1, 2],
+  // `Sound Len.` before 2026-12-11: start to silence, attack included. Kept
+  // to read older presets, which `presets.ts` turns into `Release`.
   audioDurationMs: [1, 1000],
+  // `Release` of each impact voice, ms: the fall from the peak to silence
+  // (spec `Proposed: an Attack for the impact sounds`).
+  audioReleaseMs: [1, 1000],
+  // `Attack` of each impact voice, ms: the same scale as the spin sound's
+  // (`audio/spinRetrigger.ts`, spec `Proposed: an Attack for the impact sounds`).
+  audioAttackMs: [1, 200],
   ballWeaveAgility: [0, 100],
   ballWeaveSight: [0, 100],
   ballSwerveStrength: [0, 100],
@@ -172,6 +198,9 @@ export type DotpingSettings = {
   gravityReaction: boolean;
   particleCount: number;
   particleRadius: number;
+  // `Size spread` (2026-12-11): 0 every dot `Size`, 1 half to double
+  // `Size` (`sizeSpread.ts`). Masses follow the sizes, one density.
+  particleSizeSpread: number;
   particleMass: number;
   particleLeaderVisible: boolean;
   particleRimWidth: number;
@@ -300,7 +329,7 @@ export type DotpingSettings = {
   // presets since 2026-12-05 (spec `Proposed: tidy the Ball card, and a Skin
   // choice`); `?skin=` wins at startup.
   ballSkin: BallSkinChoice;
-  // Its colours (also `?skincolor=`): `own` (`Marble colors`, default:
+  // Its colours (also `?skincolor=`): `own` (`Own colors`, default:
   // today's detailed marble) or `tint` (`Palette colors`: the dots' simple
   // design at the Ball's size, tinted by the Ball's `Color`). In presets
   // since 2026-12-06; older presets load `own`.
@@ -335,11 +364,17 @@ export type DotpingSettings = {
   audioBallWaveform: AudioWaveform;
   audioBallFrequencyHz: number;
   audioBallFrequencySpread: number;
-  audioBallDurationMs: number;
+  // `Attack` (2026-12-11): the rise from silence of each impact, ms, per
+  // voice. Old presets load 1 ms, the attack before the control.
+  audioBallAttackMs: number;
+  // `Release` (2026-12-11, was `Sound Len.`): the fall from the peak to
+  // silence, ms. The voice lasts `Attack` + `Release`.
+  audioBallReleaseMs: number;
   audioParticleWaveform: AudioWaveform;
   audioParticleFrequencyHz: number;
   audioParticleFrequencySpread: number;
-  audioParticleDurationMs: number;
+  audioParticleAttackMs: number;
+  audioParticleReleaseMs: number;
   // The Ball's spin sound (Audio card, `Spin` tab): a continuous voice whose
   // pitch is `audioSpinMarks` x turns per second. Stored in presets; on
   // (`Hum`) by default since 2026-12-05.
@@ -384,6 +419,7 @@ export const DEFAULT_SETTINGS: DotpingSettings = {
   gravityReaction: false,
   particleCount: 500,
   particleRadius: 8,
+  particleSizeSpread: 0,
   particleMass: 0.15,
   particleLeaderVisible: false,
   particleRimWidth: 100,
@@ -462,11 +498,14 @@ export const DEFAULT_SETTINGS: DotpingSettings = {
   audioBallWaveform: 'triangle',
   audioBallFrequencyHz: 4000,
   audioBallFrequencySpread: 1,
-  audioBallDurationMs: 150,
+  audioBallAttackMs: 1,
+  // 149 = the former `Sound Len.` 150 ms less its 1 ms attack: as before.
+  audioBallReleaseMs: 149,
   audioParticleWaveform: 'sine',
   audioParticleFrequencyHz: 4000,
   audioParticleFrequencySpread: 1,
-  audioParticleDurationMs: 150,
+  audioParticleAttackMs: 1,
+  audioParticleReleaseMs: 149,
   // On, as a soft hum: `Hum` (60 marks per turn), Sine + Sine (specs
   // `Proposed: new defaults for the spin sound` and `Proposed: the spin
   // sound on by default, and tidier motor rows`; before 2026-12-05, off

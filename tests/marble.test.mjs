@@ -26,8 +26,9 @@ function allPictures() {
   return [...marbles, ['strobe', strobePictures(SIZE, SIZE)]];
 }
 
-test('every skin choice except off is the simple glass, a marble or the strobe disc', () => {
-  assert.deepEqual(BALL_SKIN_CHOICES.filter((choice) => choice !== 'off'), ['glass', ...MARBLE_NAMES, 'strobe']);
+test('every skin choice except off is the simple glass, a marble, a recipe skin or the strobe disc', () => {
+  assert.deepEqual(BALL_SKIN_CHOICES.filter((choice) => choice !== 'off'),
+    ['glass', ...MARBLE_NAMES, 'granite', 'marblestone', 'pebble', 'fur', 'strobe']);
 });
 
 test('pattern and light are a disc: clear corners and border, covered centre', () => {

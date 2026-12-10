@@ -187,6 +187,8 @@ test('preset import normalizes legacy audio fields, invalid choices, and numeric
         audioFrequencyHz: 20,
         audioFrequencySpread: 3,
         audioDurationMs: 0,
+        audioBallAttackMs: 999,
+        audioParticleAttackMs: 0,
         audioTriggerSpreadMs: 99,
         audioBallWaveform: 'bad-wave',
         audioParticleWaveform: 'square',
@@ -212,8 +214,12 @@ test('preset import normalizes legacy audio fields, invalid choices, and numeric
   assert.equal(preset.settings.audioParticleFrequencyHz, 30);
   assert.equal(preset.settings.audioBallFrequencySpread, 2);
   assert.equal(preset.settings.audioParticleFrequencySpread, 2);
-  assert.equal(preset.settings.audioBallDurationMs, 1);
-  assert.equal(preset.settings.audioParticleDurationMs, 1);
+  // `audioDurationMs: 0` is the shortest old length, 1 ms: the shortest `Release`.
+  assert.equal(preset.settings.audioBallReleaseMs, 1);
+  assert.equal(preset.settings.audioParticleReleaseMs, 1);
+  assert.equal('audioBallDurationMs' in preset.settings, false);
+  assert.equal(preset.settings.audioBallAttackMs, 200);
+  assert.equal(preset.settings.audioParticleAttackMs, 1);
   assert.equal('audioTriggerSpreadMs' in preset.settings, false);
   assert.equal(preset.settings.audioBallWaveform, DEFAULT_SETTINGS.audioBallWaveform);
   assert.equal(preset.settings.audioParticleWaveform, 'square');
@@ -425,14 +431,15 @@ test('legacy shared audio fields fill both voices unless per-voice values exist'
   assert.equal(shared.settings.audioParticleFrequencyHz, 880);
   assert.equal(shared.settings.audioBallFrequencySpread, 1.25);
   assert.equal(shared.settings.audioParticleFrequencySpread, 1.25);
-  assert.equal(shared.settings.audioBallDurationMs, 120);
-  assert.equal(shared.settings.audioParticleDurationMs, 120);
+  // An old length less its 1 ms attack (`Sound Len.` became `Release`).
+  assert.equal(shared.settings.audioBallReleaseMs, 119);
+  assert.equal(shared.settings.audioParticleReleaseMs, 119);
   assert.equal('audioFrequencyHz' in shared.settings, false);
 
   assert.equal(mixed.settings.audioBallFrequencyHz, 880);
   assert.equal(mixed.settings.audioParticleFrequencyHz, 2200);
-  assert.equal(mixed.settings.audioBallDurationMs, 40);
-  assert.equal(mixed.settings.audioParticleDurationMs, 120);
+  assert.equal(mixed.settings.audioBallReleaseMs, 39);
+  assert.equal(mixed.settings.audioParticleReleaseMs, 119);
 });
 
 test('preset import keeps a missing pinned group distinct from an explicit unpin', () => {
@@ -472,4 +479,26 @@ test('shape Turn reads the old boolean and the three choices', async () => {
   }
   assert.equal(shapeTurnValue('wobble', 'motion'), 'motion');
   assert.equal(shapeTurnValue(undefined, 'spin'), 'spin');
+});
+
+test('presets from before the impact Attack load 1 ms, as they sounded', () => {
+  const preset = normalizePresetSettings({ audioBallDurationMs: 300 });
+  assert.equal(preset.audioBallAttackMs, 1);
+  assert.equal(preset.audioParticleAttackMs, 1);
+  assert.equal(DEFAULT_SETTINGS.audioBallAttackMs, 1);
+  assert.equal(DEFAULT_SETTINGS.audioParticleAttackMs, 1);
+  const own = normalizePresetSettings({ audioBallAttackMs: 30, audioParticleAttackMs: 4 });
+  assert.equal(own.audioBallAttackMs, 30);
+  assert.equal(own.audioParticleAttackMs, 4);
+});
+
+test('an old Sound Len. reads as a Release that falls the same, and Release is kept as stored', () => {
+  const old = normalizePresetSettings({ audioBallDurationMs: 300, audioParticleDurationMs: 5.5 });
+  assert.equal(old.audioBallReleaseMs, 299);
+  assert.equal(old.audioParticleReleaseMs, 4.5);
+  assert.equal(DEFAULT_SETTINGS.audioBallReleaseMs, 149);
+  // A stored Release wins over a stale length, and survives a second pass.
+  const own = normalizePresetSettings({ audioBallReleaseMs: 80, audioBallDurationMs: 300 });
+  assert.equal(own.audioBallReleaseMs, 80);
+  assert.deepEqual(normalizePresetSettings(own), own);
 });

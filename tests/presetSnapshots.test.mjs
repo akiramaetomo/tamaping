@@ -207,14 +207,14 @@ test('宇宙波 is a preset set: slot 1 waves in space (itself), slot 2 the sea 
   const { host, second: sea } = checkSet('宇宙波', 'Moon 海水浴', [
     'gravityStrength', 'contactRestitution', 'particleFriction', 'controlBallPalette',
     'controlBallRimEnabled', 'controlBallRadius', 'controlBallMass', 'controlBallFriction',
-    'wallRestitution', 'audioBallWaveform', 'audioBallFrequencyHz', 'audioBallDurationMs',
-    'audioParticleFrequencyHz', 'audioParticleFrequencySpread', 'audioParticleDurationMs',
+    'wallRestitution', 'audioBallWaveform', 'audioBallFrequencyHz', 'audioBallReleaseMs',
+    'audioParticleFrequencyHz', 'audioParticleFrequencySpread', 'audioParticleReleaseMs',
     'particleShape', 'particleFxRays', 'particleFxAfterglowStrength', 'particleFxAfterglowLength',
   ], 'audio');
   // The moon: a small yellow Ball, plain dots, low long sound.
   assert.equal(sea.controlBallPalette, 'yellow');
   assert.equal(sea.particleShape, 'circle');
-  assert.ok(sea.audioParticleDurationMs > 600);
+  assert.ok(sea.audioParticleReleaseMs > 600);
   // The user's tuning of 2026-11-22: finer dust in both slots, a soft afterglow
   // on the sea, and My Panel rows from the export.
   assert.equal(host.settings.particleCount, 2000);
@@ -228,7 +228,7 @@ test('Pink Sand Scratch is a preset set: slot 2 the former Pink Junk, fewer and 
   const { host, second: junk } = checkSet('Pink Sand Scratch', 'Pink Junk', [
     'gravityStrength', 'particleCount', 'particleRadius', 'controlBallPalette',
     'controlBallRimEnabled', 'audioBallFrequencyHz', 'audioBallFrequencySpread',
-    'audioBallDurationMs', 'audioParticleFrequencyHz', 'audioParticleDurationMs', 'particleShape',
+    'audioBallReleaseMs', 'audioParticleFrequencyHz', 'audioParticleReleaseMs', 'particleShape',
   ], 'audio');
   // A switch changes Count: 2000 small stars, then 500 big round dots.
   assert.equal(host.settings.particleCount, 2000);

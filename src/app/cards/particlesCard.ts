@@ -24,11 +24,12 @@ import {
   sliderFromDamping,
   sliderFromParticleWeight,
 } from '../settingScales';
+import { formatSizeSpread } from '../../sim/sizeSpread';
 import type { CardContext } from './cardContext';
 import { shapeEffectControls } from './shapeEffects';
 import { skinRows } from './skinRows';
 
-// The Particles card rows: Count, Size, Weight, Color, Skin, Shape and effects, and
+// The Particles card rows: Count, Size, Size spread, Weight, Color, Skin, Shape and effects, and
 // `Details` (Motion, Color, and the shape and effect details).
 // The dots' `Spin damping` is on the Spin card (`spinCard.ts`).
 // `decorateSize` lets the app show the particle load next to every copy of
@@ -63,6 +64,19 @@ export function buildParticlesCard(
     format: () => `${ctx.settings().particleRadius}`,
     onInput: (value) => ctx.update({ particleRadius: value }),
     decorate: decorateSize,
+  }));
+  // `Size spread`: each dot its own size around `Size` (`sizeSpread.ts`).
+  const particleSizeSpread = el(rangeSetting({
+    id: 'particles.sizeSpread',
+    card: 'particles',
+    label: 'Size spread',
+    panelLabel: 'Particle size spread',
+    min: SETTING_RANGES.particleSizeSpread[0],
+    max: SETTING_RANGES.particleSizeSpread[1],
+    step: 0.05,
+    slider: () => ctx.settings().particleSizeSpread,
+    format: () => formatSizeSpread(ctx.settings().particleSizeSpread),
+    onInput: (value) => ctx.update({ particleSizeSpread: value }),
   }));
   const particleWeight = el(rangeSetting({
     id: 'particles.weight',
@@ -172,6 +186,7 @@ export function buildParticlesCard(
   return [
     particleCount,
     particleSize,
+    particleSizeSpread,
     particleWeight,
     particleColor,
     ...skin.rows,

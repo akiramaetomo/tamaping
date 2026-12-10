@@ -50,6 +50,9 @@ export type ToggleSettingSpec = ControlSpecBase & {
   read: () => boolean;
   onChange: (checked: boolean) => void;
   enabled?: () => boolean;
+  // A short note after the label while the toggle has no effect, as for a
+  // select (`· no gloss`).
+  note?: () => string | null;
   // Layout class used only inside the source card, not in My Panel.
   primaryClassName?: string;
 };
@@ -151,7 +154,9 @@ export function toggleSetting(spec: ToggleSettingSpec): ControlDefinition {
     kind: 'setting',
     panelLabel: spec.panelLabel,
     create: (label, changed) => {
-      const control = createToggle(label ?? spec.label, spec.read());
+      const labelText = label ?? spec.label;
+      const control = createToggle(labelText, spec.read());
+      const labelEl = control.wrap.querySelector('span');
       if (label === null && spec.primaryClassName) {
         control.wrap.classList.add(spec.primaryClassName);
       }
@@ -161,6 +166,11 @@ export function toggleSetting(spec: ToggleSettingSpec): ControlDefinition {
           const enabled = spec.enabled();
           control.input.disabled = !enabled;
           control.wrap.classList.toggle('is-disabled', !enabled);
+        }
+        if (spec.note && labelEl) {
+          const note = spec.note();
+          labelEl.textContent = note ? `${labelText} · ${note}` : labelText;
+          control.wrap.classList.toggle('is-noted', note !== null);
         }
       };
       control.input.addEventListener('change', () => {

@@ -1,11 +1,12 @@
 import { CanvasSource, Texture } from 'pixi.js';
 import { DOT_MARBLE_NAMES, dotMarblePictures, type DotMarbleName } from './dotMarble';
 import { marbleGround, marblePictures, type MarbleName } from './marble';
+import { RECIPE_SKINS, RECIPE_SKIN_NAMES, recipePictures, type RecipeSkinName } from './recipeSkin';
 import type { SkinPixels } from './skinPaint';
 import { SPIN_BLUR_ARCS, spinBlurLevels } from './spinBlur';
 import { strobePictures } from './strobeDisc';
 
-export type BallSkinName = MarbleName | 'strobe' | 'glass';
+export type BallSkinName = MarbleName | 'strobe' | 'glass' | RecipeSkinName;
 // Where the skin's colours come from (the Ball card's second skin choice).
 export type BallSkinColor = 'tint' | 'own';
 
@@ -44,6 +45,9 @@ export type BallSkin = {
 // the Ball's colour, over a neutral shadow; `own` draws the detailed marble
 // or the strobe disc in their own colours. `glass` is always simple. `gloss` false leaves out the white highlights.
 export function ballSkinFor(name: BallSkinName, color: BallSkinColor = 'own', gloss = true): BallSkin {
+  if (isRecipeName(name)) {
+    return recipeBallSkin(name, gloss);
+  }
   const glossLabel = gloss ? '' : ' gloss=off';
   const simple = name === 'glass' || (color === 'tint' && isDotMarbleName(name));
   if (simple && isDotMarbleName(name)) {
@@ -85,6 +89,29 @@ export function ballSkinFor(name: BallSkinName, color: BallSkinColor = 'own', gl
     milkBlur: [],
     light: skinPicture(pictures.light),
   };
+}
+
+// A recipe skin (`recipeSkin.ts`), in its own colours. The label carries
+// the time it took to paint (pattern, light, ground and blurred copies), to
+// read on a device: `recipe:granite paint=350ms`.
+function recipeBallSkin(name: RecipeSkinName, gloss: boolean): BallSkin {
+  const started = performance.now();
+  const pictures = recipePictures(RECIPE_SKINS[name], BALL_SIMPLE_TEXTURE_SIZE, undefined, gloss);
+  const skin = {
+    tinted: false,
+    ground: skinPicture(pictures.ground),
+    pattern: skinPicture(pictures.pattern),
+    spinBlur: blurred(pictures.pattern),
+    milk: null,
+    milkBlur: [],
+    light: skinPicture(pictures.light),
+  };
+  const paint = Math.round(performance.now() - started);
+  return { label: `recipe:${name}${gloss ? '' : ' gloss=off'} paint=${paint}ms`, ...skin };
+}
+
+function isRecipeName(name: BallSkinName): name is RecipeSkinName {
+  return (RECIPE_SKIN_NAMES as readonly string[]).includes(name);
 }
 
 function isDotMarbleName(name: BallSkinName): name is DotMarbleName {

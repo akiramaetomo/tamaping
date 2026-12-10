@@ -16,14 +16,23 @@ export const DEFAULT_STEAL_FADE_MS: StealFadeMs = 1;
 
 export type AttackCurve = 'exponential' | 'linear';
 
-export type AttackTestMode = 'exp-1' | 'linear-1' | 'linear-2' | 'linear-4';
+// The shape of the impact voices' rise (Utility `Attack curve`). Its length
+// is each voice's own `Attack` setting (spec `Proposed: an Attack for the
+// impact sounds`); before 2026-12-11 the Utility select chose shape and
+// length together (`Exp 1ms`, `Linear 1/2/4ms`).
+export const DEFAULT_ATTACK_CURVE: AttackCurve = 'linear';
 
-export const DEFAULT_ATTACK_TEST_MODE: AttackTestMode = 'linear-1';
+export const ATTACK_CURVE_OPTIONS: Array<[AttackCurve, string]> = [
+  ['linear', 'Linear'],
+  ['exponential', 'Exp'],
+];
 
-export type AttackShape = {
-  curve: AttackCurve;
-  ms: number;
-};
+// One impact voice's envelope, seconds: it rises for its `Attack`, then
+// falls from the peak to silence for its `Release`; it lasts both.
+export function impactEnvelope(attackMs: number, releaseMs: number): { attack: number; total: number } {
+  const attack = Math.max(attackMs, 0) / 1000;
+  return { attack, total: attack + Math.max(releaseMs, 0) / 1000 };
+}
 
 export type TriggerTiming = {
   shape: TriggerShape;
@@ -39,27 +48,6 @@ export const TRIGGER_TEST_OPTIONS: Array<[TriggerTestMode, string]> = [
   ['even-16', 'Even 16ms'],
   ['random-step', 'Random 16.67ms'],
 ];
-
-export const ATTACK_TEST_OPTIONS: Array<[AttackTestMode, string]> = [
-  ['exp-1', 'Exp 1ms'],
-  ['linear-1', 'Linear 1ms'],
-  ['linear-2', 'Linear 2ms'],
-  ['linear-4', 'Linear 4ms'],
-];
-
-export function resolveAttackShape(mode: AttackTestMode): AttackShape {
-  switch (mode) {
-    case 'linear-1':
-      return { curve: 'linear', ms: 1 };
-    case 'linear-2':
-      return { curve: 'linear', ms: 2 };
-    case 'linear-4':
-      return { curve: 'linear', ms: 4 };
-    case 'exp-1':
-    default:
-      return { curve: 'exponential', ms: 1 };
-  }
-}
 
 export const STEAL_FADE_OPTIONS: Array<[StealFadeMs, string]> = [
   [0, '0ms'],

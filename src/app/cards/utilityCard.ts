@@ -1,13 +1,13 @@
 import {
-  ATTACK_TEST_OPTIONS,
-  DEFAULT_ATTACK_TEST_MODE,
+  ATTACK_CURVE_OPTIONS,
+  DEFAULT_ATTACK_CURVE,
   DEFAULT_LOOKAHEAD_MS,
   DEFAULT_STEAL_FADE_MS,
   DEFAULT_TRIGGER_TEST_MODE,
   LOOKAHEAD_OPTIONS,
   STEAL_FADE_OPTIONS,
   TRIGGER_TEST_OPTIONS,
-  type AttackTestMode,
+  type AttackCurve,
   type LookaheadMs,
   type StealFadeMs,
   type TriggerTestMode,
@@ -20,7 +20,7 @@ import type { CardContext } from './cardContext';
 export type AudioComparisonTarget = {
   setTriggerTestMode(mode: TriggerTestMode): void;
   setStealFadeMs(ms: StealFadeMs): void;
-  setAttackTestMode(mode: AttackTestMode): void;
+  setAttackCurve(curve: AttackCurve): void;
   setLookaheadMs(ms: LookaheadMs): void;
 };
 
@@ -54,7 +54,7 @@ export function buildUtilityCard(ctx: CardContext, deps: UtilityCardDeps): HTMLE
   // presets. Each starts at the engine's own default.
   let triggerTestMode: TriggerTestMode = DEFAULT_TRIGGER_TEST_MODE;
   let stealFadeMs: StealFadeMs = DEFAULT_STEAL_FADE_MS;
-  let attackTestMode: AttackTestMode = DEFAULT_ATTACK_TEST_MODE;
+  let attackCurve: AttackCurve = DEFAULT_ATTACK_CURVE;
   let lookaheadMs: LookaheadMs = DEFAULT_LOOKAHEAD_MS;
   const triggerTest = el(selectSetting<TriggerTestMode>({
     id: 'utility.triggerTest',
@@ -82,17 +82,19 @@ export function buildUtilityCard(ctx: CardContext, deps: UtilityCardDeps): HTMLE
       deps.audio.setStealFadeMs(stealFadeMs);
     },
   }));
-  const attackTest = el(selectSetting<AttackTestMode>({
+  // The shape of the impact voices' rise; its length is each voice's
+  // `Attack` in the Audio card.
+  const attackTest = el(selectSetting<AttackCurve>({
     id: 'utility.attack',
     card: 'utility',
-    label: 'Attack',
-    panelLabel: 'Attack',
-    title: 'Attack ramp shape for new voices, for comparison (not saved)',
-    options: ATTACK_TEST_OPTIONS,
-    read: () => attackTestMode,
+    label: 'Attack curve',
+    panelLabel: 'Attack curve',
+    title: 'Rise shape of new impact voices; each voice sets its length in Attack (not saved)',
+    options: ATTACK_CURVE_OPTIONS,
+    read: () => attackCurve,
     onChange: (value) => {
-      attackTestMode = value as AttackTestMode;
-      deps.audio.setAttackTestMode(attackTestMode);
+      attackCurve = value as AttackCurve;
+      deps.audio.setAttackCurve(attackCurve);
     },
   }));
   const lookahead = el(selectSetting<LookaheadMs>({
