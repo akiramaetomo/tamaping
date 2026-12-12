@@ -61,6 +61,9 @@ export type ActionControlSpec = ControlSpecBase & {
   title: string;
   onClick: (button: HTMLButtonElement) => void;
   primaryClassName?: string;
+  // The press changes settings (such as `Spin set`): every other control is
+  // synced afterwards, so rows on other cards show the new values.
+  changesSettings?: boolean;
 };
 
 export function rangeSetting(spec: RangeSettingSpec): ControlDefinition {
@@ -189,7 +192,7 @@ export function actionControl(spec: ActionControlSpec): ControlDefinition {
     card: spec.card,
     kind: 'action',
     panelLabel: spec.panelLabel,
-    create: (label) => {
+    create: (label, changed) => {
       // The wrapper hosts the pick marker, which cannot be nested inside a button.
       const wrap = document.createElement('span');
       wrap.className = 'hud__action';
@@ -202,7 +205,12 @@ export function actionControl(spec: ActionControlSpec): ControlDefinition {
       button.textContent = label ?? spec.label;
       button.title = spec.title;
       button.setAttribute('aria-label', spec.title);
-      button.addEventListener('click', () => spec.onClick(button));
+      button.addEventListener('click', () => {
+        spec.onClick(button);
+        if (spec.changesSettings) {
+          changed();
+        }
+      });
       wrap.append(button);
       return { element: wrap, sync: () => {} };
     },

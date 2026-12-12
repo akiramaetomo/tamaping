@@ -11,6 +11,7 @@ export const WEIGHT_UI_MAX = LOG_UI_MAX;
 const [WEIGHT_MIN, WEIGHT_MAX] = SETTING_RANGES.controlBallMass;
 const [PARTICLE_WEIGHT_MIN, PARTICLE_WEIGHT_MAX] = SETTING_RANGES.particleMass;
 const [GRAVITY_STRENGTH_MIN, GRAVITY_STRENGTH_MAX] = SETTING_RANGES.gravityStrength;
+const [TILT_STRENGTH_MIN, TILT_STRENGTH_MAX] = SETTING_RANGES.tiltStrength;
 export const AUDIO_UI_MAX = LOG_UI_MAX;
 const [CONTROL_BALL_SIZE_MIN, CONTROL_BALL_SIZE_MAX] = SETTING_RANGES.controlBallRadius;
 const [GRAVITY_CORE_RADIUS_MIN, GRAVITY_CORE_RADIUS_MAX] = SETTING_RANGES.gravityCoreRadius;
@@ -66,6 +67,20 @@ export function gravityStrengthFromSlider(sliderValue: number) {
 
 export function sliderFromGravityStrength(strength: number) {
   return sliderFromLogValue(strength, GRAVITY_STRENGTH_MIN, GRAVITY_STRENGTH_MAX);
+}
+
+// `Tilt strength`: a log slider, `0.01G` to `10G`, shown as
+// `Gravity strength` is.
+export function tiltStrengthFromSlider(sliderValue: number) {
+  return logValueFromSlider(sliderValue, TILT_STRENGTH_MIN, TILT_STRENGTH_MAX);
+}
+
+export function sliderFromTiltStrength(strength: number) {
+  return sliderFromLogValue(strength, TILT_STRENGTH_MIN, TILT_STRENGTH_MAX);
+}
+
+export function formatTiltStrength(strength: number) {
+  return formatGravityStrength(strength);
 }
 
 export function formatGravityStrength(strength: number) {

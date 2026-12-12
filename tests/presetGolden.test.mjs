@@ -77,8 +77,14 @@ import {
 // the previous `1f2a6fe8...576d1c`. Then (2026-12-11, `feat/size-spread`)
 // `Size spread`: `particleSizeSpread: 0` after `particleRadius` (every dot
 // `Size`: every preset as before); with it removed the hash is the previous
-// `da196769...459b2e`.
-const GOLDEN_SHA256 = '36f748f163947f4383df5974610acd0104a33e72918550cb29b8aa665c4b1bc9';
+// `da196769...459b2e`. Then (2026-12-11, `feat/tilt`) `Tilt`:
+// `tiltMode: 'off'` and `tiltStrength: 0.1` after `gravityReaction` (off:
+// every preset as before); with them removed the hash is the previous
+// `36f748f1...4b1bc9`. Then (2026-12-13, `feat/tilt` stage 2) `Dead zone`:
+// `tiltDeadZone: 3` after `tiltStrength` (live only in `Device`: every
+// preset as before); with it removed the hash is the previous
+// `8c80d459...ff57b9`.
+const GOLDEN_SHA256 = '81b0e64b578160c800ee6d771fc1209413301b92b4c86ac380ef806c055284bc';
 
 export function presetGoldenText() {
   const lines = [JSON.stringify(presetFromSettings(DEFAULT_SETTINGS))];

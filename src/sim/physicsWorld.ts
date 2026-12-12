@@ -18,6 +18,7 @@ import {
   gravityCoreRadius,
   gravityShape,
 } from './gravityCore';
+import { tiltAcceleration, type DeviceGravity } from './tilt';
 import { impactPan } from './impactPan';
 import {
   randomDirectionVelocity,
@@ -265,6 +266,9 @@ export class DotpingPhysicsWorld {
   private colliderRoles = new Map<number, BodyRole>();
   private settings: DotpingSettings;
   private pointerActive = false;
+  // `Tilt` `Device`: the sensor's filtered gravity in screen axes, set by
+  // the app each frame; null without a reading (`setDeviceGravity`).
+  private deviceGravity: DeviceGravity | null = null;
   private weaveWallTurn: WallTurn | null = null;
   private weaveLastSpeed = 0;
   private pointerX = 0;
@@ -618,6 +622,11 @@ export class DotpingPhysicsWorld {
   }
 
   // The grip ring's least radius in world px (from `GRIP_RING_RADIUS` CSS px).
+  // `Tilt` `Device`: the device's gravity for the coming steps (`tilt.ts`).
+  setDeviceGravity(gravity: DeviceGravity | null) {
+    this.deviceGravity = gravity;
+  }
+
   setGripRingRadius(radius: number) {
     this.hand.setGripRingRadius(radius);
   }
@@ -655,6 +664,7 @@ export class DotpingPhysicsWorld {
     this.applyWallPress(dt, motorAtWall && drive !== null ? { free: drive, time: driveSeconds } : null);
     this.applyVelocityCombi(dt);
     this.applyControlGravity(dt);
+    this.applyTilt(dt);
     this.applyBallWeave(dt);
     this.applyBallSwerve(dt);
 
@@ -1868,6 +1878,28 @@ export class DotpingPhysicsWorld {
           y: ballVelocityNow.y - (reactionKickY * scale) / ballMass,
         }, true);
       }
+    }
+  }
+
+  // `Tilt` (Mode card): the table tilted. Every dot and the released Ball
+  // take the same downhill pull, whatever their mass, as a velocity change
+  // once per step, as the Ball's Gravity is given; the speed cap applies
+  // along the pull only, so motion across it is not braked. A held Ball
+  // does not fall: the finger holds it. In `Device` the pull follows the
+  // device's tilt (`setDeviceGravity`).
+  private applyTilt(dt: number) {
+    const pull = tiltAcceleration(this.settings, this.deviceGravity);
+    if (!pull) {
+      return;
+    }
+    for (const particle of this.particles) {
+      particle.setLinvel(pullWithinCap(particle.linvel(), pull.x, pull.y, dt, VELOCITY_COMBI_MAX_SPEED), true);
+    }
+    if (this.controlBallPresent && !this.pointerActive) {
+      this.controlBall.setLinvel(
+        pullWithinCap(this.controlBall.linvel(), pull.x, pull.y, dt, VELOCITY_COMBI_MAX_SPEED),
+        true,
+      );
     }
   }
 

@@ -32,6 +32,10 @@ export type BallPalette =
 export type ControlBallMode = 'persistent' | 'touch';
 export type DotCombiMode = 'off' | 'velocity';
 export type GravityMode = 'none' | 'gravity' | 'antigravity';
+// `Tilt` (Mode card, 2026-12-11): the table tilted. `fixed` pulls toward
+// the bottom of the screen; `device` (stage 2, 2026-12-13) by the device's
+// own tilt, read from its accelerometer.
+export type TiltMode = 'off' | 'fixed' | 'device';
 export type OverlapEngine = 'rapier' | 'js';
 // How the TS overlap engine meets a dot the Ball reaches within a step:
 // `impact` moves the Ball from impact to impact (default since
@@ -131,6 +135,8 @@ export const SETTING_RANGES = {
   particleGlowVividness: [0, 2],
   gravityStrength: [0.01, 100],
   gravityCoreRadius: [10, 400],
+  tiltStrength: [0.01, 10],
+  tiltDeadZone: [0, 10],
   audioFrequencyHz: [30, 10000],
   audioFrequencySpread: [1, 2],
   // `Sound Len.` before 2026-12-11: start to silence, attack included. Kept
@@ -196,6 +202,15 @@ export type DotpingSettings = {
   // (Newton's third law), so a dot resting on the Ball no longer pushes it
   // away. Off: Gravity is one-way, as before. A held Ball is not affected.
   gravityReaction: boolean;
+  // `Tilt` and `Tilt strength` (Mode card, 2026-12-11): the table tilted,
+  // the same downhill pull on every dot and the released Ball, whatever
+  // their mass. `1.00G` is the table stood upright (`tilt.ts`).
+  tiltMode: TiltMode;
+  tiltStrength: number;
+  // `Dead zone` (Mode card, 2026-12-13), degrees: in `Device`, a device
+  // tilted less than this counts as level; the pull grows from 0 at its
+  // edge, without a jump (`tilt.ts`, `deadZoneShare`).
+  tiltDeadZone: number;
   particleCount: number;
   particleRadius: number;
   // `Size spread` (2026-12-11): 0 every dot `Size`, 1 half to double
@@ -417,6 +432,9 @@ export const DEFAULT_SETTINGS: DotpingSettings = {
   gravityCore: false,
   gravityCoreRadius: GRAVITY_CORE_RADIUS_DEFAULT,
   gravityReaction: false,
+  tiltMode: 'off',
+  tiltStrength: 0.1,
+  tiltDeadZone: 3,
   particleCount: 500,
   particleRadius: 8,
   particleSizeSpread: 0,

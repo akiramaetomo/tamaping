@@ -216,7 +216,9 @@ button:disabled {
 .hud__header {
   position: sticky;
   top: 0;
-  z-index: 1;
+  /* Above the rows' pick markers (`.hud__pick`, z-index 1), which would
+     otherwise draw over the tabs when the card scrolls under the header. */
+  z-index: 2;
   min-height: 28px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 28px;
@@ -482,8 +484,13 @@ button:disabled {
   font-weight: 700;
 }
 
-.hud__preset-save,
+/* Delete and Save share a row: Save on the right, where the flow ends. */
 .hud__preset-delete {
+  grid-column: 1;
+  white-space: nowrap;
+}
+
+.hud__preset-save {
   grid-column: 2;
   white-space: nowrap;
 }
@@ -520,8 +527,11 @@ button:disabled {
   font-size: 12px;
 }
 
-.hud__preset-backup-action {
+/* Two classes, so the phone layout's `.hud__button { width: 100% }` does not
+   stretch it over the backup text. */
+.hud__preset-backup .hud__preset-backup-action {
   flex: none;
+  width: auto;
   white-space: nowrap;
 }
 
@@ -598,17 +608,21 @@ button:disabled {
   align-items: center;
 }
 
+/* A faint line above each group parts it from the one before, fainter than
+   a section's line; it adds no space. */
 .hud__subgroup {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  border-top: 1px solid color-mix(in srgb, var(--group-border, rgb(206 229 255 / 24%)) 60%, transparent);
 }
 
+/* The same size as the rows' labels (18px on desktop, below). */
 .hud__subgroup-title:not(.hud__toggle) {
   min-height: 26px;
   display: flex;
   align-items: center;
   color: var(--group-accent, #b9d7ff);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
 }
 
@@ -1322,7 +1336,8 @@ button:disabled {
 
   .hud__preset-save-label,
   .hud__control,
-  .hud__toggle {
+  .hud__toggle,
+  .hud__subgroup-title:not(.hud__toggle) {
     font-size: 18px;
   }
 

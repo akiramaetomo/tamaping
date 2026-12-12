@@ -177,8 +177,10 @@ export class PresetPanel {
       this.saveSlotSelect,
       this.saveNameInput,
       this.saveFormationLabelInput,
-      this.saveButton,
+      // One row: Delete left, Save right, at the end of the flow (choose
+      // the slot, name it, save). Delete asks before it removes anything.
       this.deleteButton,
+      this.saveButton,
       exportCurrent,
       exportUsers,
       importButton,
@@ -200,9 +202,10 @@ export class PresetPanel {
     return this.saveFormationLabelInput.value;
   }
 
-  // Places the Start block below `Name text`.
+  // Places the Start block at the end of the card, so the save row above
+  // shows without scrolling.
   attachStartControls(element: HTMLElement) {
-    this.saveFormationLabelInput.after(element);
+    this.element.append(element);
   }
 
   selectedUserPresetSlot() {

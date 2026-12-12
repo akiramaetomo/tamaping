@@ -22,6 +22,7 @@ import {
   rayScale,
   rayShapeExponent,
   hasSolidBody,
+  bodyAlpha,
   scaledAlpha,
   sparkleScale,
   scaleColor,
@@ -260,4 +261,24 @@ test('scaled alpha multiplies and stays within 0..1', () => {
   assert.equal(scaledAlpha(0.72, 3), 1);
   assert.equal(scaledAlpha(0.5, -1), 0);
   assert.equal(scaledAlpha(0.5, Number.NaN), 0);
+});
+
+test('body alpha multiplies up to 100% and reaches opaque at the slider top', () => {
+  // Up to 100%: the plain multiplier.
+  assert.equal(bodyAlpha(0.4, 1, 1.5), 0.4);
+  assert.ok(Math.abs(bodyAlpha(0.4, 0.5, 1.5) - 0.2) < 1e-12);
+  assert.equal(bodyAlpha(0.4, 0, 1.5), 0);
+  // The top is opaque whatever the base alpha (Ball 150%, Dots 135%).
+  assert.equal(bodyAlpha(0.34, 1.5, 1.5), 1);
+  assert.equal(bodyAlpha(0.72, 1.35, 1.35), 1);
+  assert.equal(bodyAlpha(0.4, 2, 1.5), 1);
+  // Halfway between 100% and the top: halfway to 1, rising without a jump.
+  assert.ok(Math.abs(bodyAlpha(0.4, 1.25, 1.5) - 0.7) < 1e-12);
+  let last = 0;
+  for (let opacity = 0; opacity <= 1.5 + 1e-9; opacity += 0.05) {
+    const value = bodyAlpha(0.4, opacity, 1.5);
+    assert.ok(value >= last - 1e-12 && value - last < 0.07);
+    last = value;
+  }
+  assert.equal(bodyAlpha(0.4, Number.NaN, 1.5), 0);
 });

@@ -236,6 +236,19 @@ export function scaledAlpha(alpha: number, multiplier: number) {
   return Number.isFinite(value) ? Math.max(0, Math.min(value, 1)) : 0;
 }
 
+// A body's fill alpha under the shape's `Opacity`. Up to 100% it is the
+// plain multiplier; from 100% to the slider's top (`max`) the alpha rises in
+// a straight line from its own value to 1, so the top is fully opaque
+// whatever the palette's alpha.
+export function bodyAlpha(alpha: number, opacity: number, max: number) {
+  if (!(opacity > 1)) {
+    return scaledAlpha(alpha, opacity);
+  }
+  const base = scaledAlpha(alpha, 1);
+  const share = max > 1 ? Math.min((opacity - 1) / (max - 1), 1) : 1;
+  return base + (1 - base) * share;
+}
+
 export function trailAlpha(factor: number) {
   if (!(factor > 0)) {
     return 0;

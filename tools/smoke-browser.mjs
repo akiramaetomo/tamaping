@@ -607,6 +607,35 @@ async function runWorkProtection(page, url) {
 
   // Export file read back through Import, into a browser with no presets.
   const exported = await page.evaluate(`localStorage.getItem('dotping.userPresets.v2')`);
+
+  // Save row: Delete left and Save right on one row, above the Start block;
+  // Delete asks first, and only an OK removes the slot.
+  const saveRow = await page.evaluate(`(() => {
+    document.querySelector('.hud__tab[data-tab="preset"]')?.click();
+    const box = (s) => document.querySelector(s).getBoundingClientRect();
+    const save = box('.hud__preset-save');
+    const del = box('.hud__preset-delete');
+    const start = box('.hud__preset-start');
+    return { sameRow: Math.abs(save.top - del.top) < 1, saveRight: save.left > del.right, aboveStart: save.bottom <= start.top };
+  })()`);
+  check('preset: Delete and Save share a row, Save on the right, above Start',
+    saveRow.sameRow && saveRow.saveRight && saveRow.aboveStart, JSON.stringify(saveRow));
+  const deleteWith = (answer) => page.evaluate(`(() => {
+    let asked = '';
+    window.confirm = (text) => { asked = text; return ${answer}; };
+    const slot = document.querySelector('.hud__preset-save-select');
+    slot.value = '0';
+    slot.dispatchEvent(new Event('change', { bubbles: true }));
+    document.querySelector('.hud__preset-delete').click();
+    const stored = JSON.parse(localStorage.getItem('dotping.userPresets.v2') || '[]');
+    return { asked, kept: Boolean(stored[0]), status: document.querySelector('.hud__preset-status').textContent };
+  })()`);
+  const cancelled = await deleteWith(false);
+  check('preset: Delete asks first, and Cancel keeps the slot',
+    cancelled.asked.startsWith('Delete User 1') && cancelled.kept, JSON.stringify(cancelled));
+  const deleted = await deleteWith(true);
+  check('preset: Delete with OK removes the slot', !deleted.kept, JSON.stringify(deleted));
+
   await sleep(800);
   await page.evaluate(`${CLEAR_STORAGE}`);
   await loadApp(page, url, DESKTOP);
@@ -1062,7 +1091,7 @@ async function runSnapCopyDiff(page, url) {
     state = await read();
     check(`copy diff ${label}: the list names both changes, the filled slots are chosen`,
       state.open && state.title === 'Changed since slot 1'
-        && JSON.stringify(state.items) === JSON.stringify(['Gravity strength', 'Particle rim %'])
+        && JSON.stringify(state.items) === JSON.stringify(['Ball attraction strength', 'Particle rim %'])
         && state.targets === '111x' && !state.applyDisabled && state.rowFits,
       JSON.stringify(state));
     // Uncheck the strength, then Apply.
@@ -1754,18 +1783,25 @@ async function runPresetSwitch(page, url) {
   console.log(`preset switch time (desktop, click to handler end): fresh ${fresh.ms.toFixed(1)} ms, keep ${kept.ms.toFixed(1)} ms`);
 }
 
-// `Gravity core` and `Core radius` on the Mode card (2026-12-02): the slider
-// is greyed out while the core is off, the overlay names the core and the
-// radius in use, and the rows fit a phone.
-const GRAVITY_CORE_PROBE = `(() => {
-  const card = document.querySelector('.hud__group--mode');
-  const toggle = [...card.querySelectorAll('.hud__toggle')]
-    .find((row) => row.querySelector('span')?.textContent === 'Gravity core');
-  const radius = [...card.querySelectorAll('.hud__control')]
-    .find((row) => row.querySelector('label, span')?.textContent === 'Core radius');
+// `Ball Attraction` on the Mode card (shown as `Gravity` until 2026-12-13):
+// one foldable section whose title says the mode; `Strength`, `Core` and
+// `Reaction` greyed while `Off`. Inside it `Core` and `Core radius`
+// (2026-12-02): the slider is greyed out while the core is off, the overlay
+// names the core and the radius in use, and the rows fit a phone.
+const ATTRACTION_PROBE = `(() => {
+  const section = document.querySelector('.hud__group--mode [data-section="mode.attraction"]');
+  const rows = section ? [...section.querySelectorAll('.hud__control, .hud__toggle')] : [];
+  const named = (name) => rows.find((row) => row.querySelector('label, span')?.textContent === name);
+  const toggle = named('Core');
+  const radius = named('Core radius');
+  const input = (name) => named(name)?.querySelector('input, select');
   const debug = document.querySelector('.debug')?.textContent ?? '';
   return {
-    found: Boolean(toggle && radius),
+    found: Boolean(section && toggle && radius && named('Mode') && named('Strength') && named('Reaction')),
+    title: section?.querySelector('summary')?.textContent ?? null,
+    mode: input('Mode')?.value ?? null,
+    options: [...(input('Mode')?.options ?? [])].map((option) => option.textContent).join(),
+    greyed: ['Strength', 'Core', 'Reaction'].map((name) => input(name)?.disabled ?? null),
     checked: toggle?.querySelector('input').checked ?? null,
     disabled: radius?.querySelector('input').disabled ?? null,
     value: radius?.querySelector('.hud__value')?.textContent ?? null,
@@ -1774,51 +1810,73 @@ const GRAVITY_CORE_PROBE = `(() => {
   };
 })()`;
 
+// Sets the attraction's `Mode` select (`none`, `gravity` or `antigravity`).
+const setAttractionMode = (value) => `(() => {
+  const section = document.querySelector('.hud__group--mode [data-section="mode.attraction"]');
+  const select = [...section.querySelectorAll('.hud__control')]
+    .find((row) => row.querySelector('label, span')?.textContent === 'Mode').querySelector('select');
+  select.value = '${value}';
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+})()`;
+
+const clickAttractionCore = `(() => {
+  const section = document.querySelector('.hud__group--mode [data-section="mode.attraction"]');
+  [...section.querySelectorAll('.hud__toggle')]
+    .find((row) => row.querySelector('span')?.textContent === 'Core').querySelector('input').click();
+})()`;
+
+const setAttractionCoreRadius = (value) => `(() => {
+  const section = document.querySelector('.hud__group--mode [data-section="mode.attraction"]');
+  const input = [...section.querySelectorAll('.hud__control')]
+    .find((row) => row.querySelector('label, span')?.textContent === 'Core radius').querySelector('input');
+  input.value = ${value};
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+})()`;
+
 async function runGravityCore(page, url) {
   for (const viewport of [DESKTOP, PHONE]) {
     const label = viewport === DESKTOP ? 'desktop' : 'phone 360px';
     await loadApp(page, `${url}?debug=1`, viewport);
     await click(page, '.settings-button');
     await click(page, '.hud__tab[data-tab="mode"]');
-    const off = await page.evaluate(GRAVITY_CORE_PROBE);
-    check(`${label}: Mode card has Gravity core and Core radius, greyed out while off`,
-      off.found && off.checked === false && off.disabled === true && off.value === '94' && off.core === '',
-      JSON.stringify(off));
-    await page.evaluate(`(() => {
-      const card = document.querySelector('.hud__group--mode');
-      [...card.querySelectorAll('.hud__toggle')]
-        .find((row) => row.querySelector('span')?.textContent === 'Gravity core').querySelector('input').click();
-    })()`);
+    await page.evaluate(`document.querySelector('[data-section="mode.attraction"]').open = true`);
+    // Earlier checks may leave the attraction on; start from Off.
+    await page.evaluate(setAttractionMode('none'));
     await sleep(300);
-    const on = await page.evaluate(GRAVITY_CORE_PROBE);
-    check(`${label}: Gravity core on enables Core radius; overlay names it`,
+    const off = await page.evaluate(ATTRACTION_PROBE);
+    check(`${label}: Mode card folds Ball Attraction (Mode, Strength, Core, Core radius, Reaction); title says Off; rows greyed while Off`,
+      off.found && off.title === 'Ball Attraction · Off' && off.options === 'Off,Attract,Repel'
+        && off.greyed.every((greyed) => greyed === true) && off.disabled === true
+        && off.checked === false && off.value === '94' && off.core === '',
+      JSON.stringify(off));
+    await page.evaluate(setAttractionMode('gravity'));
+    await sleep(300);
+    const attract = await page.evaluate(ATTRACTION_PROBE);
+    check(`${label}: Attract: the title follows, Strength, Core and Reaction live, Core radius still follows Core`,
+      attract.title === 'Ball Attraction · Attract' && attract.greyed.every((greyed) => greyed === false)
+        && attract.disabled === true,
+      JSON.stringify(attract));
+    await page.evaluate(clickAttractionCore);
+    await sleep(300);
+    const on = await page.evaluate(ATTRACTION_PROBE);
+    check(`${label}: Core on enables Core radius; overlay names it`,
       on.checked === true && on.disabled === false && on.core === 'gravity_contact=core gravity_core=94',
       JSON.stringify(on));
-    await page.evaluate(`(() => {
-      const card = document.querySelector('.hud__group--mode');
-      const input = [...card.querySelectorAll('.hud__control')]
-        .find((row) => row.querySelector('label, span')?.textContent === 'Core radius').querySelector('input');
-      input.value = input.max;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    })()`);
+    await page.evaluate(setAttractionCoreRadius('input.max'));
     await sleep(300);
-    const max = await page.evaluate(GRAVITY_CORE_PROBE);
+    const max = await page.evaluate(ATTRACTION_PROBE);
     check(`${label}: Core radius reaches 400; no sideways scroll`,
       max.value === '400' && max.core === 'gravity_contact=core gravity_core=400' && max.scrollWidth <= viewport.width,
       JSON.stringify(max));
     // Leave the working state as it was for the checks that follow.
-    await page.evaluate(`(() => {
-      const card = document.querySelector('.hud__group--mode');
-      const input = [...card.querySelectorAll('.hud__control')]
-        .find((row) => row.querySelector('label, span')?.textContent === 'Core radius').querySelector('input');
-      input.value = '${Math.round(1000 * Math.log(94 / 10) / Math.log(40))}';
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      [...card.querySelectorAll('.hud__toggle')]
-        .find((row) => row.querySelector('span')?.textContent === 'Gravity core').querySelector('input').click();
-    })()`);
+    await page.evaluate(setAttractionCoreRadius(`'${Math.round(1000 * Math.log(94 / 10) / Math.log(40))}'`));
+    await page.evaluate(clickAttractionCore);
+    await page.evaluate(setAttractionMode('none'));
+    await page.evaluate(`document.querySelector('[data-section="mode.attraction"]').open = false`);
     await sleep(300);
-    const reset = await page.evaluate(GRAVITY_CORE_PROBE);
-    check(`${label}: Gravity core back off`, reset.checked === false && reset.value === '94' && reset.core === '',
+    const reset = await page.evaluate(ATTRACTION_PROBE);
+    check(`${label}: Core back off, attraction back Off`,
+      reset.checked === false && reset.value === '94' && reset.core === '' && reset.title === 'Ball Attraction · Off',
       JSON.stringify(reset));
   }
 }
@@ -1980,6 +2038,72 @@ const SPIN_CARD_PROBE = `(() => {
   };
 })()`;
 
+// `Spin set` (2026-12-13): the Spin card's first row, one press. Both
+// shapes' `Turn` to `Spin`, `Spin by hand` on, `Friction` and `Wall friction`
+// raised to 0.500; pressed again, nothing more changes. The rows are put
+// back afterwards for the checks that follow.
+const SPIN_SET_STATE = `(() => {
+  const row = (card, name, selector) => [...document.querySelectorAll('.hud__group--' + card + ' .hud__control, .hud__group--' + card + ' .hud__toggle')]
+    .find((control) => control.querySelector('label, span')?.textContent === name && control.querySelector(selector));
+  const turn = (card) => row(card, 'Turn', 'select')?.querySelector('select');
+  const range = (name) => row('interaction', name, 'input[type="range"]');
+  const hand = row('spin', 'Spin by hand', 'input')?.querySelector('input');
+  const spin = document.querySelector('.hud__group--spin');
+  const first = [...spin.children].find((child) => !child.classList.contains('hud__group-header'));
+  return {
+    first: first?.querySelector('button')?.textContent ?? null,
+    turns: [turn('ball')?.value, turn('particles')?.value],
+    hand: hand?.checked ?? null,
+    friction: range('Friction')?.querySelector('.hud__value')?.textContent ?? null,
+    wall: range('Wall friction')?.querySelector('.hud__value')?.textContent ?? null,
+    sliders: [range('Friction'), range('Wall friction')].map((control) => control?.querySelector('input').value),
+  };
+})()`;
+
+const restoreSpinSet = (before) => `(() => {
+  const before = ${JSON.stringify(before)};
+  const row = (card, name, selector) => [...document.querySelectorAll('.hud__group--' + card + ' .hud__control, .hud__group--' + card + ' .hud__toggle')]
+    .find((control) => control.querySelector('label, span')?.textContent === name && control.querySelector(selector));
+  ['ball', 'particles'].forEach((card, index) => {
+    const select = row(card, 'Turn', 'select').querySelector('select');
+    select.value = before.turns[index];
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  ['Friction', 'Wall friction'].forEach((name, index) => {
+    const input = row('interaction', name, 'input[type="range"]').querySelector('input');
+    input.value = before.sliders[index];
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const hand = row('spin', 'Spin by hand', 'input').querySelector('input');
+  if (hand.checked !== before.hand) hand.click();
+})()`;
+
+async function runSpinSet(page, url) {
+  await loadApp(page, `${url}?debug=1`, DESKTOP);
+  await click(page, '.settings-button');
+  await click(page, '.hud__tab[data-tab="spin"]');
+  const before = await page.evaluate(SPIN_SET_STATE);
+  const pressSpinSet = `[...document.querySelectorAll('.hud__group--spin button')].find((button) => button.textContent === 'Spin set').click()`;
+  await page.evaluate(pressSpinSet);
+  await sleep(300);
+  const after = await page.evaluate(SPIN_SET_STATE);
+  check('Spin set heads the Spin card; one press: Turn Spin on both, Spin by hand on, Friction and Wall friction 0.500',
+    before.first === 'Spin set' && after.turns.join() === 'spin,spin' && after.hand === true
+      && after.friction === '0.500' && after.wall === '0.500',
+    JSON.stringify({ before, after }));
+  await page.evaluate(pressSpinSet);
+  await sleep(300);
+  const again = await page.evaluate(SPIN_SET_STATE);
+  check('Spin set pressed again changes nothing more; the preset shows Modified',
+    JSON.stringify(again) === JSON.stringify(after) && (await page.evaluate(PRESET_STATUS)) === 'Modified',
+    JSON.stringify(again));
+  await page.evaluate(restoreSpinSet(before));
+  await sleep(300);
+  const restored = await page.evaluate(SPIN_SET_STATE);
+  check('Spin set check leaves the rows as they were',
+    JSON.stringify(restored) === JSON.stringify(before), JSON.stringify({ before, restored }));
+}
+
 async function runSpinCard(page, url) {
   for (const viewport of [DESKTOP, PHONE]) {
     const label = viewport === DESKTOP ? 'desktop' : 'phone 360px';
@@ -2052,6 +2176,110 @@ async function runSpinCard(page, url) {
     check(`${label}: Size spread reads ×2.00 at the end, inside its column over the whole slider; the overlay names it`,
       spread.end === '×2.00' && spread.bad.length === 0 && spreadLine.includes('size_spread=1.00 r='),
       JSON.stringify({ ...spread, spreadLine }));
+    // `Tilt` (2026-12-11): the last two Mode rows; `Tilt strength` greyed
+    // while `Off`; in `Fixed` its value text stays on one line inside its
+    // column over the whole slider, `10.0G` at the end; the overlay names it.
+    await page.evaluate(`(() => {
+      const tab = document.querySelector('.hud__tab[data-tab="mode"]');
+      tab.scrollIntoView({ inline: 'center', block: 'nearest' });
+      tab.click();
+    })()`);
+    await sleep(100);
+    const tilt = await page.evaluate(`(() => {
+      const rows = [...document.querySelectorAll('.hud__group--mode .hud__control')];
+      const named = (name) => rows.find((control) => control.querySelector('span')?.textContent === name);
+      const modeRow = named('Tilt');
+      const row = named('Tilt strength');
+      const labels = rows.map((control) => control.querySelector('span')?.textContent ?? '');
+      const input = row.querySelector('input[type="range"]');
+      const greyedWhileOff = input.disabled && row.classList.contains('is-disabled');
+      const select = modeRow.querySelector('select');
+      select.value = 'fixed';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      const liveInFixed = !input.disabled;
+      const value = row.querySelector('.hud__value');
+      const line = parseFloat(getComputedStyle(value).lineHeight) || 20;
+      const track = parseFloat(getComputedStyle(row).gridTemplateColumns.split(' ').pop());
+      const textWidth = () => {
+        const range = document.createRange();
+        range.selectNodeContents(value);
+        return range.getBoundingClientRect().width;
+      };
+      const bad = [];
+      for (let step = Number(input.min); step <= Number(input.max) + 1e-9; step += 10 * Number(input.step)) {
+        input.value = String(Math.min(step, Number(input.max)));
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        const box = value.getBoundingClientRect();
+        if (value.scrollWidth > value.clientWidth + 1 || box.height > line * 1.5
+          || box.right > row.getBoundingClientRect().right + 1 || textWidth() > track + 1) {
+          bad.push(value.textContent);
+        }
+      }
+      input.value = input.max;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return { last: labels.slice(-3, -1), greyedWhileOff, liveInFixed, end: value.textContent, bad };
+    })()`);
+    await sleep(400);
+    const tiltLine = (await page.evaluate(`document.querySelector('.debug')?.textContent ?? ''`))
+      .split('\n').find((line) => line.includes('tilt=')) ?? '';
+    // Stage 2 (2026-12-13): `Dead zone` closes the Mode card, greyed unless
+    // `Device`; its value text stays on one line over the whole slider. On
+    // a PC without a sensor `Device` runs as `Off` and the overlay says so
+    // (`tap` where the browser asks for permission first, as Chrome does).
+    const dead = await page.evaluate(`(() => {
+      const rows = [...document.querySelectorAll('.hud__group--mode .hud__control')];
+      const named = (name) => rows.find((control) => control.querySelector('span')?.textContent === name);
+      const select = named('Tilt').querySelector('select');
+      const row = named('Dead zone');
+      const input = row.querySelector('input[type="range"]');
+      const greyedInFixed = input.disabled && row.classList.contains('is-disabled');
+      const startText = row.querySelector('.hud__value').textContent;
+      select.value = 'device';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      const liveInDevice = !input.disabled;
+      const value = row.querySelector('.hud__value');
+      const line = parseFloat(getComputedStyle(value).lineHeight) || 20;
+      const track = parseFloat(getComputedStyle(row).gridTemplateColumns.split(' ').pop());
+      const textWidth = () => {
+        const range = document.createRange();
+        range.selectNodeContents(value);
+        return range.getBoundingClientRect().width;
+      };
+      const bad = [];
+      for (let step = Number(input.min); step <= Number(input.max); step += Number(input.step)) {
+        input.value = String(step);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        const box = value.getBoundingClientRect();
+        if (value.scrollWidth > value.clientWidth + 1 || box.height > line * 1.5
+          || box.right > row.getBoundingClientRect().right + 1 || textWidth() > track + 1) {
+          bad.push(value.textContent);
+        }
+      }
+      const end = value.textContent;
+      input.value = '3';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const labels = rows.map((control) => control.querySelector('span')?.textContent ?? '');
+      return { last: labels.slice(-3), greyedInFixed, startText, liveInDevice, end, bad };
+    })()`);
+    await sleep(1500);
+    const deviceLine = (await page.evaluate(`document.querySelector('.debug')?.textContent ?? ''`))
+      .split('\n').find((line) => line.includes('tilt=')) ?? '';
+    await page.evaluate(`(() => {
+      const modeRow = [...document.querySelectorAll('.hud__group--mode .hud__control')]
+        .find((control) => control.querySelector('span')?.textContent === 'Tilt');
+      const select = modeRow.querySelector('select');
+      select.value = 'off';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    check(`${label}: Tilt rows close the Mode card; strength greyed while Off, reads 10.0G at the end inside its column; the overlay names it`,
+      tilt.last.join() === 'Tilt,Tilt strength' && tilt.greyedWhileOff && tilt.liveInFixed
+        && tilt.end === '10.0G' && tilt.bad.length === 0 && tiltLine.startsWith('tilt=fixed g=10.00 dir=90'),
+      JSON.stringify({ ...tilt, tiltLine }));
+    check(`${label}: Dead zone closes the Mode card, greyed but in Device, 0° to 10° inside its column; Device without a sensor runs as Off and says so`,
+      dead.last.join() === 'Tilt,Tilt strength,Dead zone' && dead.greyedInFixed && dead.startText === '3°'
+        && dead.liveInDevice && dead.end === '10°' && dead.bad.length === 0
+        && /^tilt=device g=10\.00 dead=3 share=- dir=- sensor=(tap|none|waiting)$/.test(deviceLine),
+      JSON.stringify({ ...dead, deviceLine }));
     // The Ball card's `Skin` draws the marble (spec `Proposed: tidy the Ball
     // card, and a Skin choice`); the overlay says which.
     const skinOverlay = async (value) => {
@@ -2573,6 +2801,7 @@ async function main() {
     await runPresetSwitch(page, url);
     await runGravityCore(page, url);
     await runSpinCard(page, url);
+    await runSpinSet(page, url);
     await runSpinInput(page, url);
     await runSpinLab(page, url);
     await runFrameLoopPause(page, url);

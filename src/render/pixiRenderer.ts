@@ -23,6 +23,7 @@ import {
   rayAlpha,
   rayScale,
   rayShapeExponent,
+  bodyAlpha,
   scaledAlpha,
   SPIN_MARK_LENGTH,
   SPIN_MARK_WIDTH,
@@ -103,6 +104,8 @@ const BALL_TRAIL_ALPHA = 0.24;
 const BALL_TRAIL_HISTORY_SECONDS = BALL_TRAIL_SECONDS * FX_RANGES.trailLength[1];
 // Ball `Sparkle` opacity at Opacity 100%, the same as a particle body.
 const BALL_SPARKLE_ALPHA = 0.72;
+// The Ball's `Opacity` slider top, where its body is fully opaque.
+const BALL_OPACITY_MAX = FX_RANGES.ballShapeOpacity[1];
 const BALL_TRAIL_SPACING_RADII = 0.4;
 const BALL_TRAIL_MIN_WIDTH = 0.15;
 // Afterglow: screen pixels added to each cut-out's radius. Negative: the
@@ -723,7 +726,7 @@ export class PixiRenderer {
       this.ballSparkle.rotation = rotation;
       this.ballSparkle.scale.set(sparkleScale(ball.radius) / RAY_TEXTURE_RADIUS);
       this.ballSparkle.tint = style.highlight;
-      this.ballSparkle.alpha = scaledAlpha(BALL_SPARKLE_ALPHA, this.ballFx.opacity);
+      this.ballSparkle.alpha = bodyAlpha(BALL_SPARKLE_ALPHA, this.ballFx.opacity, BALL_OPACITY_MAX);
     }
     if (!this.ballSkinView.visible) {
       this.control.circle(ball.x, ball.y, Math.max(ball.radius * 0.16, 4)).fill({
@@ -1108,8 +1111,10 @@ function ballStyle(palette: BallPalette): BallStyle {
   }
 }
 
-// Shape `Opacity`: the body's own alphas times the multiplier, up to 1.
-// The rim stroke keeps its alpha.
+// Shape `Opacity`: the body's own alphas times the multiplier, up to 1;
+// above 100% the fill and centre rise to opaque at the slider's top
+// (`bodyAlpha`), while glow, highlight and shade stay lighting. The rim
+// stroke keeps its alpha.
 function placeSkinSprite(
   sprite: Sprite,
   picture: SkinPicture,
@@ -1130,10 +1135,10 @@ function withOpacity(style: BallStyle, opacity: number): BallStyle {
   return {
     ...style,
     glowAlpha: scaledAlpha(style.glowAlpha, opacity),
-    fillAlpha: scaledAlpha(style.fillAlpha, opacity),
+    fillAlpha: bodyAlpha(style.fillAlpha, opacity, BALL_OPACITY_MAX),
     highlightAlpha: scaledAlpha(style.highlightAlpha, opacity),
     shadeAlpha: scaledAlpha(style.shadeAlpha, opacity),
-    centerAlpha: scaledAlpha(style.centerAlpha, opacity),
+    centerAlpha: bodyAlpha(style.centerAlpha, opacity, BALL_OPACITY_MAX),
   };
 }
 

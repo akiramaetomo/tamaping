@@ -31,8 +31,10 @@ function parseArgs(argv) {
 }
 
 // Sets the first control whose label text matches, the way a user would.
-const setControl = (label, value, event) => `(() => {
-  const wrap = [...document.querySelectorAll('label')]
+// `scope`: a selector to search within, for a label used on more than one
+// card (such as `Strength`).
+const setControl = (label, value, event, scope = ':root') => `(() => {
+  const wrap = [...document.querySelectorAll(${JSON.stringify(scope)} + ' label')]
     .find((node) => node.querySelector('span')?.textContent?.trim() === ${JSON.stringify(label)});
   const input = wrap?.querySelector('select, input');
   if (!input) return false;
@@ -96,7 +98,7 @@ async function main() {
       console.log('size', await page.evaluate(setControl('Size', options.size, 'input')));
     }
     if (options.gravity === 'max') {
-      console.log('gravity', await page.evaluate(setControl('Gravity strength', 'max', 'input')));
+      console.log('gravity', await page.evaluate(setControl('Strength', 'max', 'input', '[data-section="mode.attraction"]')));
     }
     await sleep(options.gather * 1000);
     await page.evaluate(START_RECORDER);

@@ -3,6 +3,7 @@ import type { ParticleDiagnostics, StepMetrics } from '../sim/physicsWorld';
 import { DEFAULT_RAPIER_LENGTH_UNIT, type CollisionMode, type GravityMode } from '../sim/settings';
 import type { ViewScale } from '../sim/viewScale';
 import { physicalTimeLimitMs } from '../sim/physicalEntry';
+import { deadZoneShare, tiltAngleDegrees, tiltShare, type DeviceGravity } from '../sim/tilt';
 import { PERF_PHASES, type PerfPhase, type PerfSummary } from './frameProfiler';
 
 export type DebugProfile = 'physics' | 'audio' | 'perf';
@@ -24,6 +25,8 @@ export type PerfDebugSnapshot = {
   gravityCore?: number;
   // `Gravity reaction` on the Mode card; shown only when on.
   gravityReaction?: boolean;
+  // `Tilt` (Mode card), shown only while on.
+  tilt?: TiltDebug;
   // How the Ball is spun (Ball card); see `spinInputLines`.
   spin?: SpinDebug;
   particleCount: number;
@@ -82,6 +85,8 @@ export type PhysicsDebugSnapshot = {
   gravityContact?: string;
   gravityCore?: number;
   gravityReaction?: boolean;
+  // `Tilt` (Mode card), shown only while on.
+  tilt?: TiltDebug;
   // How the Ball is spun (Ball card); see `spinInputLines`.
   spin?: SpinDebug;
   particleCount: number;
@@ -286,6 +291,7 @@ export function createPhysicsDebugLines(snapshot: PhysicsDebugSnapshot) {
     `gravity=${gravityLabel(snapshot.gravityMode)}`,
     ...gravityContactLines(snapshot.gravityContact, snapshot.gravityCore),
     ...(snapshot.gravityReaction ? ['gravity_reaction=on'] : []),
+    ...tiltLines(snapshot.tilt),
     ...spinInputLines(snapshot.spin),
     `dots=${snapshot.particleCount}`,
     ...((snapshot.particleSizeSpread ?? 0) > 0
@@ -403,6 +409,7 @@ export function createPerfDebugLines(snapshot: PerfDebugSnapshot) {
     `gravity=${gravityLabel(snapshot.gravityMode)}`,
     ...gravityContactLines(snapshot.gravityContact, snapshot.gravityCore),
     ...(snapshot.gravityReaction ? ['gravity_reaction=on'] : []),
+    ...tiltLines(snapshot.tilt),
     ...spinInputLines(snapshot.spin),
     `dots=${snapshot.particleCount}`,
     `dot_size=${snapshot.particleRadius}${sizeSpreadText(snapshot)}`,
@@ -604,6 +611,51 @@ export function gravityLabel(mode: GravityMode) {
     default:
       return 'Zero-G';
   }
+}
+
+// `Tilt` for the overlay; `Device` adds the dead zone and the sensor.
+export type TiltDebug = {
+  mode: string;
+  strength: number;
+  deadZone?: number;
+  // `off | tap | asking | waiting | live | denied | none` (`deviceTilt.ts`).
+  sensor?: string;
+  // The filtered gravity in screen axes, and the last raw reading.
+  gravity?: DeviceGravity | null;
+  raw?: { x: number; y: number; z: number } | null;
+  // `screen.orientation.angle` (or `window.orientation`) used for the axes.
+  screenAngle?: number;
+  // The sensor's sign used: 1 W3C (Android), -1 iOS.
+  axisSign?: number;
+};
+
+// `tilt=fixed g=0.10 dir=90 angle=5.7` while `Tilt` is on. `dir` is the
+// pull's direction in screen degrees (0 right, 90 down); `angle` the real
+// table's tilt that gives it, absent above `1.00G`. `Device`:
+// `tilt=device g=<factor> dead=<deg> share=<0..1> dir=<deg> sensor=<state>`,
+// `share` after the dead zone, then `sensor_g=<x>,<y>,<z> screen=<deg>
+// sign=<1|-1>`, the raw reading, the screen's turn and the sign used for
+// the axes, once there is a reading.
+export function tiltLines(tilt?: TiltDebug) {
+  if (!tilt || tilt.mode === 'off') {
+    return [];
+  }
+  if (tilt.mode === 'device') {
+    const dead = tilt.deadZone ?? 0;
+    const reading = tiltShare(tilt.gravity ?? null);
+    const share = reading ? deadZoneShare(reading.share, dead).toFixed(2) : '-';
+    const dir = reading ? reading.direction.toFixed(0) : '-';
+    const lines = [`tilt=device g=${tilt.strength.toFixed(2)} dead=${dead.toFixed(0)} share=${share} dir=${dir} sensor=${tilt.sensor ?? 'off'}`];
+    if (tilt.raw) {
+      const screenText = (tilt.screenAngle === undefined ? '' : ` screen=${tilt.screenAngle.toFixed(0)}`)
+        + (tilt.axisSign === undefined ? '' : ` sign=${tilt.axisSign}`);
+      lines.push(`sensor_g=${tilt.raw.x.toFixed(1)},${tilt.raw.y.toFixed(1)},${tilt.raw.z.toFixed(1)}${screenText}`);
+    }
+    return lines;
+  }
+  const angle = tiltAngleDegrees(tilt.strength);
+  const angleText = angle === null ? '' : ` angle=${angle.toFixed(1)}`;
+  return [`tilt=${tilt.mode} g=${tilt.strength.toFixed(2)} dir=90${angleText}`];
 }
 
 export function formatDiagnosticNumber(value: number, digits: number) {

@@ -22,6 +22,7 @@ import {
   rayAlpha,
   rayScale,
   rayShapeExponent,
+  bodyAlpha,
   scaledAlpha,
   SPIN_MARK_ALPHA,
   SPIN_MARK_LENGTH,
@@ -46,7 +47,10 @@ import {
 import type { SkinPixels } from './skinPaint';
 import { RECIPE_SKIN_NAMES, type RecipeSkinName } from './recipeSkin';
 import { type DotRecipeAtlas, dotLook, dotRecipePictures, newDotSkinSeed } from './dotRecipeSkin';
-import type { BodyShape, RayDrawing, ShapeTurn } from '../sim/settings';
+import { FX_RANGES, type BodyShape, type RayDrawing, type ShapeTurn } from '../sim/settings';
+
+// The Particles' `Opacity` slider top, where a dot is fully opaque.
+const PARTICLE_OPACITY_MAX = FX_RANGES.particleShapeOpacity[1];
 
 // `sparkle` hides the body batch and draws an additive X per dot instead.
 export type ParticleShape = BodyShape;
@@ -601,7 +605,7 @@ export class SpriteParticleLayer {
         x,
         y,
         radius,
-        particleColor(color, scaledAlpha(alpha, this.opacity)),
+        particleColor(color, bodyAlpha(alpha, this.opacity, PARTICLE_OPACITY_MAX)),
         factor,
         turning ? (spin ? angle : heading) : null,
         life,
@@ -687,7 +691,8 @@ export class SpriteParticleLayer {
     speed: number,
     angle: number,
   ) {
-    const packed = particleColor(color, scaledAlpha(alpha, this.opacity));
+    const bodyOpacity = bodyAlpha(alpha, this.opacity, PARTICLE_OPACITY_MAX);
+    const packed = particleColor(color, bodyOpacity);
     if (this.afterglow) {
       this.setAfterglowDot(index, x, y, radius, rotation, color, speed);
     }
@@ -710,7 +715,7 @@ export class SpriteParticleLayer {
         this.skinSize = size;
         this.paintSkin();
       }
-      this.setSkinDot(this.skin, index, x, y, radius, packed, scaledAlpha(alpha, this.opacity), angle);
+      this.setSkinDot(this.skin, index, x, y, radius, packed, bodyOpacity, angle);
       return;
     }
     if (!this.body.visible) {

@@ -1,4 +1,5 @@
 import { SETTING_RANGES } from '../../sim/settings';
+import { spinSetPatch } from '../../sim/spinSet';
 import {
   TORQUE_SLIDER_MAX,
   formatSpinDrive,
@@ -11,7 +12,7 @@ import {
 } from '../../sim/spinTurn';
 import type { ControlDefinition } from '../controlRegistry';
 import { createSettingsSubgroup } from '../controls';
-import { addSliderScale, rangeSetting, toggleSetting } from '../settingControls';
+import { actionControl, addSliderScale, rangeSetting, toggleSetting } from '../settingControls';
 import {
   DAMPING_UI_MAX,
   dampingFromSlider,
@@ -26,9 +27,20 @@ import type { CardContext } from './cardContext';
 // it does (`Swerve`). `Ball` first, then `Dots`. The ids are the ones the
 // rows had on the Ball and Particles cards, so My Panel picks carry over.
 // Contact forces (`Wall friction`, `Friction`) stay on Interaction, the
-// shape's `Turn` with the shape.
+// shape's `Turn` with the shape. `Spin set` heads the card: one press
+// readies those scattered controls for spinning (`spinSet.ts`).
 export function buildSpinCard(ctx: CardContext): HTMLElement[] {
   const el = (definition: ControlDefinition) => ctx.define(definition);
+
+  const spinSet = el(actionControl({
+    id: 'spin.set',
+    card: 'spin',
+    label: 'Spin set',
+    panelLabel: 'Spin set',
+    title: 'Ready spinning: Turn to Spin, Spin by hand on, Friction and Wall friction raised to at least 0.5',
+    onClick: () => ctx.update(spinSetPatch(ctx.settings())),
+    changesSettings: true,
+  }));
 
   // `Spin damping`: how long the Ball keeps its spin (same scale as Damping).
   const ballSpinDamping = el(rangeSetting({
@@ -144,6 +156,7 @@ export function buildSpinCard(ctx: CardContext): HTMLElement[] {
   }));
 
   return [
+    spinSet,
     createSettingsSubgroup('Ball', [
       togglePair(ballSpinByHand, ballSpinMotor),
       ballSpinDrive,

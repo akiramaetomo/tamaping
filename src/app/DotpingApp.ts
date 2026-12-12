@@ -85,6 +85,7 @@ import {
   debugProfileFromLocation,
   perfHistoryLine,
   type DebugProfile,
+  type TiltDebug,
 } from './debugPanel';
 import {
   FIXED_STEP_SECONDS,
@@ -153,6 +154,7 @@ import { buildBallCard } from './cards/ballCard';
 import { buildInteractionCard } from './cards/interactionCard';
 import { gravityCoreRadius, gravityShape } from '../sim/gravityCore';
 import { buildModeCard } from './cards/modeCard';
+import { DeviceTiltSource } from './deviceTilt';
 import { buildParticlesCard } from './cards/particlesCard';
 import { buildSpinCard } from './cards/spinCard';
 import { buildUtilityCard } from './cards/utilityCard';
@@ -203,6 +205,8 @@ export class DotpingApp {
   private settings: DotpingSettings = { ...DEFAULT_SETTINGS };
   private lastTime = 0;
   // Fixed-step timing; `?step=legacy` keeps the 0.2.9 catch-up rule.
+  // `Tilt` `Device`: the accelerometer's gravity (`deviceTilt.ts`).
+  private readonly deviceTilt = new DeviceTiltSource();
   private readonly stepClock = new FixedStepClock(
     stepPolicyFromParams(new URLSearchParams(window.location.search)),
   );
@@ -566,6 +570,7 @@ export class DotpingApp {
       this.lastTime = time;
 
       this.pointers?.feed(physics);
+      physics.setDeviceGravity(this.syncDeviceTilt());
 
       let impacts: ImpactEvent[] = [];
       const fixedSteps = this.stepClock.advance(deltaSeconds);
@@ -1286,13 +1291,17 @@ export class DotpingApp {
     // Touch pointerdown does not grant user activation; touch pointerup does.
     canvas.addEventListener('pointerup', (event) => {
       this.audio.unlock();
+      this.askDeviceTilt();
       this.lastCanvasUnlockAttemptAt = performance.now();
       pointers.up(event);
     });
 
     // A tap on any Settings control also carries activation; start audio right
     // there instead of waiting for the next canvas touch.
-    const unlockFromPage = () => this.audio.unlock();
+    const unlockFromPage = () => {
+      this.audio.unlock();
+      this.askDeviceTilt();
+    };
     for (const type of ['pointerup', 'click', 'keydown']) {
       document.addEventListener(type, unlockFromPage, { capture: true });
     }
@@ -1316,6 +1325,30 @@ export class DotpingApp {
         this.setSettingsPanelOpen(false);
       }
     });
+  }
+
+  // `Tilt` `Device`: start the sensor while chosen, stop it when not; the
+  // device's gravity for the coming steps, null without a reading.
+  private syncDeviceTilt() {
+    if (this.settings.tiltMode !== 'device') {
+      if (this.deviceTilt.state !== 'off') {
+        this.deviceTilt.stop();
+      }
+      return null;
+    }
+    this.deviceTilt.start(false);
+    return this.deviceTilt.gravity();
+  }
+
+  // A tap is a user gesture: iOS asks for the sensor's permission only from
+  // one (a preset opened in `Device`, or a `change` iOS does not count).
+  // Called on `pointerup` and `click`, never on `pointerdown`: a touch
+  // `pointerdown` is no gesture on iOS, and its failed request would leave
+  // the state `asking` while the `pointerup` that could ask goes by.
+  private askDeviceTilt() {
+    if (this.settings.tiltMode === 'device' && this.deviceTilt.state !== 'live') {
+      this.deviceTilt.start(true);
+    }
   }
 
   private updateSettings(
@@ -1862,6 +1895,12 @@ export class DotpingApp {
       this.setPresetStatus('Choose saved slot');
       return;
     }
+    // Delete sits beside Save, so it asks first.
+    const name = this.userPresets[index].name;
+    if (!window.confirm(`Delete User ${index + 1} "${name}"? This cannot be undone.`)) {
+      this.setPresetStatus('Delete cancelled');
+      return;
+    }
 
     const selectedValue = `user:${index}`;
     this.userPresets = deleteUserPreset(this.userPresets, index);
@@ -2001,6 +2040,19 @@ export class DotpingApp {
     this.presetPanel?.setStatus(status);
   }
 
+  private tiltDebug(): TiltDebug {
+    return {
+      mode: this.settings.tiltMode,
+      strength: this.settings.tiltStrength,
+      deadZone: this.settings.tiltDeadZone,
+      sensor: this.deviceTilt.state,
+      gravity: this.deviceTilt.gravity(),
+      raw: this.deviceTilt.raw,
+      screenAngle: this.deviceTilt.screenAngle,
+      axisSign: this.deviceTilt.axisSign,
+    };
+  }
+
   private updateSoundUnlockButton(now: number) {
     if (!this.soundUnlockButton) {
       return;
@@ -2121,6 +2173,7 @@ export class DotpingApp {
       gravityContact: gravityShape(this.settings),
       gravityCore: gravityCoreRadius(this.settings.controlBallRadius, this.settings.gravityCoreRadius),
       gravityReaction: this.settings.gravityReaction,
+      tilt: this.tiltDebug(),
       spin: this.spinDebug(),
       particleCount: physics.particleCount,
       particleRadius: this.settings.particleRadius,
@@ -2191,6 +2244,7 @@ export class DotpingApp {
       gravityContact: gravityShape(this.settings),
       gravityCore: gravityCoreRadius(this.settings.controlBallRadius, this.settings.gravityCoreRadius),
       gravityReaction: this.settings.gravityReaction,
+      tilt: this.tiltDebug(),
       spin: this.spinDebug(),
       particleCount: physics.particleCount,
       particleRadius: this.settings.particleRadius,
