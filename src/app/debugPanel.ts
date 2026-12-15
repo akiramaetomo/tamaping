@@ -480,6 +480,22 @@ export function createAudioDebugLines(
     `audio_output_latency_ms=${formatDiagnosticNumber(audio.outputLatencyMs, 1)}`,
     `audio_clock_step_ms=${formatDiagnosticNumber(audio.clockStepMs, 2)}`,
     `audio_clock_step_max_ms=${formatDiagnosticNumber(audio.clockStepMaxMs, 2)}`,
+    `audio_worklet=${audio.worklet}`,
+    // Output shortfalls counted by the browser (`AudioContext.playbackStats`).
+    audio.playback
+      ? `audio_underruns=${audio.playback.underrunEvents}`
+        + ` underrun_ms=${formatDiagnosticNumber(audio.playback.underrunMs, 1)}`
+        + ` of_ms=${formatDiagnosticNumber(audio.playback.totalMs, 0)}`
+        + ` avg_latency_ms=${formatDiagnosticNumber(audio.playback.averageLatencyMs, 1)}`
+      : 'audio_underruns=n/a',
+    // `?aclock=`: how the frame's start time is found, whether the output
+    // renders in coarse chunks, the lookahead used and the clock's lead over
+    // `currentTime`.
+    `audio_clock=${audio.audioClock} coarse=${audio.clockCoarse ? 'yes' : 'no'}`
+      + ` stall=${formatDiagnosticNumber(audio.clockStallShare, 2)}`
+      + ` chunk_ms=${formatDiagnosticNumber(audio.clockChunkMs, 2)}`
+      + ` lookahead_used_ms=${audio.lookaheadUsedMs.toFixed(1)}`
+      + ` lead_ms=${audio.clockLeadMs.toFixed(1)}`,
     `audio_active_voices=${audio.activeVoices}`,
     `audio_max_voices=${audio.maxVoices}`,
     `audio_active_ball_voices=${audio.activeBallVoices}`,

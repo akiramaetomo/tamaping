@@ -21,6 +21,7 @@ export function applyRendererSettings(
   renderer.setBallSkinChoice(settings.ballSkin, settings.ballSkinColor, settings.ballSkinGloss === 'on');
   renderer.setBallSkinSpinBlur(settings.ballSkinSpinBlur === 'on');
   renderer.setParticleSkin(settings.particleSkin, settings.particleSkinColor, settings.particleSkinGloss === 'on');
+  renderer.setParticleGlass(settings.particleSkinGlass);
   renderer.setParticleFx({
     shape: settings.particleShape,
     shapeTurn: settings.particleShapeTurn,

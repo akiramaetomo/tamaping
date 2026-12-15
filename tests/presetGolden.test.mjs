@@ -83,8 +83,16 @@ import {
 // `36f748f1...4b1bc9`. Then (2026-12-13, `feat/tilt` stage 2) `Dead zone`:
 // `tiltDeadZone: 3` after `tiltStrength` (live only in `Device`: every
 // preset as before); with it removed the hash is the previous
-// `8c80d459...ff57b9`.
-const GOLDEN_SHA256 = '81b0e64b578160c800ee6d771fc1209413301b92b4c86ac380ef806c055284bc';
+// `8c80d459...ff57b9`. Then (2026-12-15, `feature/skin-polish`) `Opacity`
+// runs from 0 to 1, opaque at 1 (it was a multiplier up to 1.35 and 1.5):
+// `particleShapeOpacity` and `ballShapeOpacity` of every preset converted to
+// the same look, to the nearest 0.05 (defaults 0.7 and 0.4). With those two
+// keys left out, the text is the same as before (hash `81b0e64b...5284bc`).
+// Then (same branch) `particleSkinGlass: 0.3` after `particleSkinGloss` (no
+// preset has a marble dot); with it removed the hash is `0ed3e25a...2c4ac6`.
+// Then the default `particleShapeOpacity` 0.7 became 1 (the first line of
+// the text only; every preset keeps its own).
+const GOLDEN_SHA256 = 'e0679273e99a82db695316b08b1702f85f7e78003c0bd400fcec3f972fdfbb05';
 
 export function presetGoldenText() {
   const lines = [JSON.stringify(presetFromSettings(DEFAULT_SETTINGS))];

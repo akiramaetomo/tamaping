@@ -2,6 +2,7 @@ import {
   PARTICLE_COUNT_CHOICES,
   PARTICLE_SKIN_CHOICES,
   SETTING_RANGES,
+  skinHasClearGlass,
   type ParticleGlowMode,
   type ParticlePalette,
 } from '../../sim/settings';
@@ -26,7 +27,7 @@ import {
 } from '../settingScales';
 import { formatSizeSpread } from '../../sim/sizeSpread';
 import type { CardContext } from './cardContext';
-import { shapeEffectControls } from './shapeEffects';
+import { formatPercent, shapeEffectControls } from './shapeEffects';
 import { skinRows } from './skinRows';
 
 // The Particles card rows: Count, Size, Size spread, Weight, Color, Skin, Shape and effects, and
@@ -181,6 +182,20 @@ export function buildParticlesCard(
     format: () => formatVividness(ctx.settings().particleGlowVividness),
     onInput: (value) => ctx.update({ particleGlowVividness: value }, false),
   }));
+  // The glass of a marble skin alone; `Opacity` above it is the whole dot.
+  const particleGlass = el(rangeSetting({
+    id: 'particles.glass',
+    card: 'particles',
+    label: 'Glass',
+    panelLabel: 'Particle glass',
+    min: SETTING_RANGES.particleSkinGlass[0],
+    max: SETTING_RANGES.particleSkinGlass[1],
+    step: 0.05,
+    slider: () => ctx.settings().particleSkinGlass,
+    format: () => formatPercent(ctx.settings().particleSkinGlass),
+    enabled: () => skin.skinDrawn() && skinHasClearGlass(ctx.settings().particleSkin),
+    onInput: (value) => ctx.update({ particleSkinGlass: value }, false),
+  }));
   const shapeEffects = shapeEffectControls(ctx, controls, 'particles');
 
   return [
@@ -200,6 +215,7 @@ export function buildParticlesCard(
         particleBrightness,
         particleVivid,
         shapeEffects.opacity,
+        particleGlass,
       ]),
       ...shapeEffects.details,
     ]),

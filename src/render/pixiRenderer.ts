@@ -25,6 +25,7 @@ import {
   rayShapeExponent,
   bodyAlpha,
   scaledAlpha,
+  solidShare,
   SPIN_MARK_LENGTH,
   SPIN_MARK_WIDTH,
   bodyRotates,
@@ -34,7 +35,7 @@ import {
   speedFactor,
   type MotionFx,
 } from './motionFx';
-import { FX_RANGES, SETTING_RANGES } from '../sim/settings';
+import { FX_RANGES, SETTING_RANGES, USUAL_OPACITY } from '../sim/settings';
 import { FishMotion, fishParts, type Polygon } from './fishBody';
 import type { WorldSnapshot } from '../sim/physicsWorld';
 import type {
@@ -82,7 +83,8 @@ type BallStyle = {
   skinTint?: number;
 };
 
-const PARTICLE_RIM_ALPHA = 0.72;
+// A dot's and No.1's alpha at the usual `Opacity`.
+const PARTICLE_RIM_ALPHA = USUAL_OPACITY.particle;
 const LEADER_COLOR = 0xf7fbff;
 const LEADER_RIM_ALPHA = 0.94;
 const LEADER_HALO_ALPHA = 0.18;
@@ -102,10 +104,11 @@ const GRIP_RING_FADE_SECONDS = 0.12;
 const BALL_TRAIL_ALPHA = 0.24;
 // Path history kept for the longest Trail `Length`.
 const BALL_TRAIL_HISTORY_SECONDS = BALL_TRAIL_SECONDS * FX_RANGES.trailLength[1];
-// Ball `Sparkle` opacity at Opacity 100%, the same as a particle body.
+// Ball `Sparkle` alpha at the usual `Opacity`.
 const BALL_SPARKLE_ALPHA = 0.72;
-// The Ball's `Opacity` slider top, where its body is fully opaque.
-const BALL_OPACITY_MAX = FX_RANGES.ballShapeOpacity[1];
+// How much stronger than usual the flat Ball's glow, highlight and shade get
+// at `Opacity` 100%.
+const BALL_LIGHTING_GAIN = 0.5;
 const BALL_TRAIL_SPACING_RADII = 0.4;
 const BALL_TRAIL_MIN_WIDTH = 0.15;
 // Afterglow: screen pixels added to each cut-out's radius. Negative: the
@@ -480,6 +483,11 @@ export class PixiRenderer {
     this.spriteParticles?.drawSkinAnew();
   }
 
+  // The dots' `Glass`, the density of a marble's glass alone.
+  setParticleGlass(density: number) {
+    this.spriteParticles?.setSkinGlass(density);
+  }
+
   // `?pseed=`: one fixed draw, for checks and screenshots (null: random).
   fixParticleSkinSeed(seed: number | null) {
     this.particleSkinSeed = seed;
@@ -565,7 +573,7 @@ export class PixiRenderer {
       let color = glowTargets
         ? speedColorToward(dot.speed, baseColor, brightness, glowTargets[index])
         : baseColor;
-      let alpha = PARTICLE_RIM_ALPHA;
+      let alpha: number = PARTICLE_RIM_ALPHA;
       if (leaderVisible && index === 0) {
         color = LEADER_COLOR;
         alpha = LEADER_RIM_ALPHA;
@@ -726,7 +734,7 @@ export class PixiRenderer {
       this.ballSparkle.rotation = rotation;
       this.ballSparkle.scale.set(sparkleScale(ball.radius) / RAY_TEXTURE_RADIUS);
       this.ballSparkle.tint = style.highlight;
-      this.ballSparkle.alpha = bodyAlpha(BALL_SPARKLE_ALPHA, this.ballFx.opacity, BALL_OPACITY_MAX);
+      this.ballSparkle.alpha = bodyAlpha(BALL_SPARKLE_ALPHA, this.ballFx.opacity, USUAL_OPACITY.ball);
     }
     if (!this.ballSkinView.visible) {
       this.control.circle(ball.x, ball.y, Math.max(ball.radius * 0.16, 4)).fill({
@@ -760,7 +768,8 @@ export class PixiRenderer {
   // `Turn` does not apply. The light stays put.
   // `tint`: the Ball's palette colour, for a skin drawn in greys.
   private drawBallSkin(skin: BallSkin, ball: WorldSnapshot['controlBall'], tint: number) {
-    const alpha = scaledAlpha(1, this.ballFx.opacity);
+    // A skin is solid from the usual `Opacity` up; below it, it fades.
+    const alpha = bodyAlpha(1, this.ballFx.opacity, USUAL_OPACITY.ball);
     this.ballSkinView.visible = true;
     // The pattern blurred along the turn of one physics step: fast spin
     // blends its colours into rings.
@@ -1094,27 +1103,25 @@ function ballStyle(palette: BallPalette): BallStyle {
       };
     case 'blue':
     default:
+      // Cobalt, about as dark as the blue dots: a lighter blue glares when
+      // opaque (spec `A deeper blue for the Ball`).
       return {
-        glow: 0x162f3e,
+        glow: 0x0a172e,
         glowAlpha: 0.24,
-        fill: 0x6bb8d8,
+        fill: 0x2557b0,
         fillAlpha: 0.34,
-        highlight: 0xbcecff,
+        highlight: 0x9db3db,
         highlightAlpha: 0.18,
-        shade: 0x2f6f8e,
+        shade: 0x143061,
         shadeAlpha: 0.12,
-        stroke: 0x3f7890,
+        stroke: 0x4670bc,
         strokeAlpha: 0.95,
-        center: 0x477f96,
+        center: 0x193a76,
         centerAlpha: 0.78,
       };
   }
 }
 
-// Shape `Opacity`: the body's own alphas times the multiplier, up to 1;
-// above 100% the fill and centre rise to opaque at the slider's top
-// (`bodyAlpha`), while glow, highlight and shade stay lighting. The rim
-// stroke keeps its alpha.
 function placeSkinSprite(
   sprite: Sprite,
   picture: SkinPicture,
@@ -1128,17 +1135,19 @@ function placeSkinSprite(
   sprite.alpha = alpha;
 }
 
+// Shape `Opacity`: the palette's own alphas at the usual opacity, the fill
+// and centre opaque at 100% (`bodyAlpha`), while glow, highlight and shade
+// stay lighting. The rim stroke keeps its alpha.
 function withOpacity(style: BallStyle, opacity: number): BallStyle {
-  if (opacity === 1) {
-    return style;
-  }
+  const usual = USUAL_OPACITY.ball;
+  const lighting = Math.min(opacity / usual, 1) + BALL_LIGHTING_GAIN * solidShare(opacity, usual);
   return {
     ...style,
-    glowAlpha: scaledAlpha(style.glowAlpha, opacity),
-    fillAlpha: bodyAlpha(style.fillAlpha, opacity, BALL_OPACITY_MAX),
-    highlightAlpha: scaledAlpha(style.highlightAlpha, opacity),
-    shadeAlpha: scaledAlpha(style.shadeAlpha, opacity),
-    centerAlpha: bodyAlpha(style.centerAlpha, opacity, BALL_OPACITY_MAX),
+    glowAlpha: scaledAlpha(style.glowAlpha, lighting),
+    fillAlpha: bodyAlpha(style.fillAlpha, opacity, usual),
+    highlightAlpha: scaledAlpha(style.highlightAlpha, lighting),
+    shadeAlpha: scaledAlpha(style.shadeAlpha, lighting),
+    centerAlpha: bodyAlpha(style.centerAlpha, opacity, usual),
   };
 }
 

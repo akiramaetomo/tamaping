@@ -1,6 +1,7 @@
 import { AudioEngine } from '../audio/audioEngine';
 import { spinSoundDebugLines, spinSoundTuning } from '../audio/spinSound';
-import { pluckModeFromParams } from '../audio/spinRetrigger';
+import { pluckModeFromParams, workletAllowedFromParams } from '../audio/spinRetrigger';
+import { audioClockModeFromParams } from '../audio/steadyClock';
 import { presetSwitchDebugLines, presetSwitchFromParams, presetSwitchRebuilds } from './presetSwitch';
 import {
   DEFAULT_AUDIO_OUTPUT,
@@ -312,6 +313,8 @@ export class DotpingApp {
   async start() {
     this.settings = settingsFromUrl(DEFAULT_SETTINGS, window.location.search);
     this.audio.pluckMode = pluckModeFromParams(new URLSearchParams(window.location.search));
+    this.audio.audioClockMode = audioClockModeFromParams(new URLSearchParams(window.location.search));
+    this.audio.workletAllowed = workletAllowedFromParams(new URLSearchParams(window.location.search));
     const restored = this.beginWorkingStateRestore();
     if (restored) {
       const {

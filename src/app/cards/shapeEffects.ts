@@ -20,7 +20,7 @@ const fxKey = <K extends FxBoolKey | FxNumKey | 'Shape' | 'ShapeTurn'>(card: FxC
 const fxName = (card: FxCard) => (card === 'ball' ? 'Ball' : 'Particle');
 // `Curve`: spike outline, 1 convex (brush tip), 0 straight, -1 concave.
 const formatCurve = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)}`;
-const formatPercent = (value: number) => `${Math.round(value * 100)}%`;
+export const formatPercent = (value: number) => `${Math.round(value * 100)}%`;
 
 // The main rows (shape and effect toggles) and the `Details` groups that
 // belong to them. An effect heading in `Details` is a live copy of its main

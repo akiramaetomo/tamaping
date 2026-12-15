@@ -2409,6 +2409,7 @@ const PARTICLE_SKIN_PROBE = `(() => {
       && Math.abs(g.left - a.left) <= 6 && g.top >= a.bottom - 1;
   };
   const rim = rowOf('[data-section="particles.details"] .hud__control', 'Rim %');
+  const glass = rowOf('[data-section="particles.details"] .hud__control', 'Glass');
   const overlay = (document.querySelector('.debug')?.textContent ?? '')
     .split('\\n').filter((line) => line.startsWith('particle_skin=')).join();
   return {
@@ -2419,6 +2420,7 @@ const PARTICLE_SKIN_PROBE = `(() => {
       options: [...color.querySelectorAll('option')].map((o) => o.textContent).join() },
     gloss: gloss && { checked: gloss.querySelector('input').checked, disabled: gloss.querySelector('input').disabled },
     rimDisabled: rim?.querySelector('input')?.disabled ?? null,
+    glass: glass && { text: glass.textContent.trim(), disabled: glass.querySelector('input').disabled },
     // The colours' select beside the design's, Gloss under the design's.
     aligned: besideAndUnder(skin, color, gloss),
     overlay,
@@ -2463,12 +2465,18 @@ async function checkParticleSkinRows(page, label) {
   await set('Skin', 'glass');
   const glassOwn = await probe();
   check(`${label}: the menu's Skin, Skin color and Gloss draw the dots' marble (overlay); Rim % greys out`,
-    /^particle_skin=swirl:tint texels=\d+$/.test(swirl.overlay)
+    /^particle_skin=swirl:tint texels=\d+ glass=30%$/.test(swirl.overlay)
       && !swirl.color.disabled && !swirl.gloss.disabled && swirl.rimDisabled === true
-      && /^particle_skin=swirl:own gloss=off texels=\d+$/.test(own.overlay) && own.gloss.checked === false
+      && /^particle_skin=swirl:own gloss=off texels=\d+ glass=30%$/.test(own.overlay) && own.gloss.checked === false
       && glassOwn.color.value === 'tint' && glassOwn.color.disabled
-      && /^particle_skin=glass:tint gloss=off texels=\d+$/.test(glassOwn.overlay),
+      && /^particle_skin=glass:tint gloss=off texels=\d+ glass=30%$/.test(glassOwn.overlay),
     JSON.stringify({ swirl, own, glassOwn }));
+  await set('Skin', 'onionskin');
+  const onionskin = await probe();
+  check(`${label}: Particles Glass is 30%, live on a marble with clear glass, greyed on Plain and Onionskin`,
+    swirl.glass?.text === 'Glass30%' && !swirl.glass.disabled && !glassOwn.glass.disabled
+      && plain.glass?.disabled === true && onionskin.glass.disabled && !onionskin.overlay.includes('glass='),
+    JSON.stringify({ plain: plain.glass, swirl: swirl.glass, onionskin }));
   // Back to today's look, so the saved work does not carry a marble into
   // later checks.
   await set('Skin color', 'tint');
@@ -2851,12 +2859,12 @@ async function main() {
     // dots of `fx=marbles` get more texels than bench L's small ones.
     const texels = (line) => Number(/texels=(\d+)/.exec(line)?.[1] ?? 0);
     check('?pskin=: the overlay names the dots\' marble, its colour way, gloss, painted size, and when the shape hides it',
-      /^particle_skin=swirl:tint texels=\d+$/.test(skinLines.swirl)
-        && /^particle_skin=catseye:own texels=\d+$/.test(skinLines.catseyeOwn)
+      /^particle_skin=swirl:tint texels=\d+ glass=30%$/.test(skinLines.swirl)
+        && /^particle_skin=catseye:own texels=\d+ glass=30%$/.test(skinLines.catseyeOwn)
         && /^particle_skin=glass:tint texels=\d+ \(not drawn: star\)$/.test(skinLines.star)
-        && /^particle_skin=glass:tint texels=\d+$/.test(skinLines.benchL)
+        && /^particle_skin=glass:tint texels=\d+ glass=30%$/.test(skinLines.benchL)
         && /^particle_skin=strobe:own texels=\d+$/.test(skinLines.strobeMarble)
-        && /^particle_skin=swirl:tint gloss=off texels=\d+$/.test(skinLines.noGloss)
+        && /^particle_skin=swirl:tint gloss=off texels=\d+ glass=30%$/.test(skinLines.noGloss)
         && texels(skinLines.swirl) > texels(skinLines.benchL)
         && skinLines.off === '',
       JSON.stringify(skinLines));

@@ -89,6 +89,12 @@ export function isRecipeSkin(skin: BallSkinChoice | ParticleSkinChoice): skin is
   return (RECIPE_SKIN_CHOICES as readonly string[]).includes(skin);
 }
 
+// Marbles with clear glass round their core, ribbons or eye, whose density
+// `Glass` sets on the dots. `Onionskin` is nearly all panel.
+export function skinHasClearGlass(skin: BallSkinChoice | ParticleSkinChoice) {
+  return skin === 'glass' || skin === 'swirl' || skin === 'catseye';
+}
+
 // Skins without a white highlight, on which `Gloss` has no effect.
 export function skinHasGloss(skin: BallSkinChoice | ParticleSkinChoice) {
   return skin !== 'pebble' && skin !== 'fur';
@@ -104,16 +110,23 @@ export type ShapeTurn = 'off' | 'motion' | 'spin';
 export const SHAPE_TURNS: readonly ShapeTurn[] = ['off', 'motion', 'spin'];
 
 // [min, max] of the shape and effect multipliers and curves, shared by the
-// sliders and preset normalisation. Every multiplier's default is 1.
+// sliders and preset normalisation. Every multiplier's default is 1; the
+// shape opacities are not multipliers (`USUAL_OPACITY`).
 export const FX_RANGES = {
   curve: [-1, 1],
-  particleShapeOpacity: [0, 1.35],
-  ballShapeOpacity: [0, 1.5],
+  particleShapeOpacity: [0, 1],
+  ballShapeOpacity: [0, 1],
   trailOpacity: [0, 3],
   trailLength: [0.25, 3],
   afterglowStrength: [0, 2],
   afterglowLength: [0.25, 2],
 } as const satisfies Record<string, readonly [number, number]>;
+
+// The shape `Opacity` runs from 0 (not there) to 1 (fully opaque). At these
+// values a body has its usual look (a dot's alpha is then 0.7; the Ball's
+// fill about 0.4, by palette), and from there it rises to opaque. The Ball
+// starts at its own; the dots start opaque, as stones must be (user, 2026-12-16); `bodyAlpha` in `motionFx.ts`.
+export const USUAL_OPACITY = { particle: 0.7, ball: 0.4 } as const;
 
 // [min, max] of the settings whose range is used in more than one place:
 // the control, preset normalisation, and the renderer or audio engine that
@@ -130,6 +143,7 @@ export const SETTING_RANGES = {
   particleRadius: [2, 100],
   particleSizeSpread: [0, 1],
   particleRimWidth: [5, 100],
+  particleSkinGlass: [0, 1],
   particleMass: [0.01, 100],
   particleBrightnessResponse: [0, 100],
   particleGlowVividness: [0, 2],
@@ -369,6 +383,9 @@ export type DotpingSettings = {
   // `Gloss` (also `?pgloss=`): `off` draws the marble dots without their
   // white highlight and rim arc (the rim shade stays). In presets.
   particleSkinGloss: 'on' | 'off';
+  // `Glass`: the density of a marble's glass alone, 0 clear to 1 opaque; the
+  // core, ribbons or eye and the highlight keep theirs (`skinHasClearGlass`).
+  particleSkinGlass: number;
   // Canvas multisampling (4x MSAA). Off by default since 2026-11-27: on an
   // iPad it cost more than any effect, and sprites have their own soft
   // edges; only vector shapes (the Ball, its trail, the table frame) lose
@@ -457,7 +474,7 @@ export const DEFAULT_SETTINGS: DotpingSettings = {
   particleShapeCurve: -0.75,
   ballShapeCurve: -0.75,
   particleShapeOpacity: 1,
-  ballShapeOpacity: 1,
+  ballShapeOpacity: USUAL_OPACITY.ball,
   particleFxRays: false,
   particleFxRaysTurn: false,
   particleFxRaysCurve: -0.75,
@@ -511,6 +528,7 @@ export const DEFAULT_SETTINGS: DotpingSettings = {
   particleSkin: 'off',
   particleSkinColor: 'tint',
   particleSkinGloss: 'on',
+  particleSkinGlass: 0.3,
   canvasAntialias: false,
   soundEnabled: true,
   audioBallWaveform: 'triangle',

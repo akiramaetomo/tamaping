@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { FX_RANGES, USUAL_OPACITY } from '../.test-build/sim/settings.js';
 
 import {
   AFTERGLOW_FADE_SECONDS,
@@ -23,6 +24,7 @@ import {
   rayShapeExponent,
   hasSolidBody,
   bodyAlpha,
+  solidShare,
   scaledAlpha,
   sparkleScale,
   scaleColor,
@@ -263,22 +265,25 @@ test('scaled alpha multiplies and stays within 0..1', () => {
   assert.equal(scaledAlpha(0.5, Number.NaN), 0);
 });
 
-test('body alpha multiplies up to 100% and reaches opaque at the slider top', () => {
-  // Up to 100%: the plain multiplier.
-  assert.equal(bodyAlpha(0.4, 1, 1.5), 0.4);
-  assert.ok(Math.abs(bodyAlpha(0.4, 0.5, 1.5) - 0.2) < 1e-12);
-  assert.equal(bodyAlpha(0.4, 0, 1.5), 0);
-  // The top is opaque whatever the base alpha (Ball 150%, Dots 135%).
-  assert.equal(bodyAlpha(0.34, 1.5, 1.5), 1);
-  assert.equal(bodyAlpha(0.72, 1.35, 1.35), 1);
-  assert.equal(bodyAlpha(0.4, 2, 1.5), 1);
-  // Halfway between 100% and the top: halfway to 1, rising without a jump.
-  assert.ok(Math.abs(bodyAlpha(0.4, 1.25, 1.5) - 0.7) < 1e-12);
-  let last = 0;
-  for (let opacity = 0; opacity <= 1.5 + 1e-9; opacity += 0.05) {
-    const value = bodyAlpha(0.4, opacity, 1.5);
-    assert.ok(value >= last - 1e-12 && value - last < 0.07);
-    last = value;
+test('body alpha: nothing at 0, its own look at the usual opacity, opaque at 100%', () => {
+  for (const [own, usual] of [[0.7, 0.7], [0.94, 0.7], [0.34, 0.4], [0.78, 0.4], [1, 0.4]]) {
+    assert.equal(bodyAlpha(own, 0, usual), 0);
+    assert.equal(bodyAlpha(own, usual, usual), own);
+    assert.equal(bodyAlpha(own, 1, usual), 1);
+    let last = 0;
+    for (let opacity = 0; opacity <= 1 + 1e-9; opacity += 0.05) {
+      const value = bodyAlpha(own, opacity, usual);
+      assert.ok(value >= last - 1e-12 && value - last < 0.13, `${own} ${usual} at ${opacity}`);
+      last = value;
+    }
   }
-  assert.equal(bodyAlpha(0.4, Number.NaN, 1.5), 0);
+  // A dot's alpha is the number on the slider.
+  for (const opacity of [0.1, 0.35, 0.7, 0.85, 1]) {
+    assert.ok(Math.abs(bodyAlpha(USUAL_OPACITY.particle, opacity, USUAL_OPACITY.particle) - opacity) < 1e-12);
+  }
+  assert.equal(bodyAlpha(0.4, Number.NaN, 0.4), 0);
+  // The share that fills a glass skin: none up to the usual opacity, all at 100%.
+  assert.deepEqual([0, 0.7, 1, 2, Number.NaN].map((opacity) => solidShare(opacity, 0.7)), [0, 0, 1, 1, 0]);
+  assert.ok(Math.abs(solidShare(0.85, 0.7) - 0.5) < 1e-12);
+  assert.deepEqual([FX_RANGES.particleShapeOpacity, FX_RANGES.ballShapeOpacity], [[0, 1], [0, 1]]);
 });

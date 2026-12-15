@@ -11,6 +11,7 @@ import {
   dotRecipeVariantCount,
   seededRandom,
 } from '../.test-build/render/dotRecipeSkin.js';
+import { packSkinSheet } from '../.test-build/render/skinSheet.js';
 import { BALL_SKIN_CHOICES, DEFAULT_SETTINGS, PARTICLE_SKIN_CHOICES, fixedSkinColor } from '../.test-build/sim/settings.js';
 import { particleSkinSeedFromUrl, settingsFromUrl } from '../.test-build/app/urlSettings.js';
 
@@ -94,10 +95,13 @@ test('the Ball\'s pictures are painted as before (no draw)', () => {
   }
 });
 
-test('the atlas holds the stones side by side, each a disc with a clear margin', () => {
+test('the sheet holds the stones and the light side by side, each a disc with a clear margin', () => {
   for (const name of RECIPE_SKIN_NAMES) {
-    const { pattern: atlas, light } = dotRecipePictures(name, TEXELS, 11);
-    assert.equal(atlas.count, DOT_RECIPE_VARIANTS, name);
+    const { stones, light } = dotRecipePictures(name, TEXELS, 11);
+    assert.equal(stones.length, DOT_RECIPE_VARIANTS, name);
+    const atlas = packSkinSheet([...stones, light]);
+    assert.equal(atlas.count, DOT_RECIPE_VARIANTS + 1, name);
+    assert.equal(atlas.discRadius, light.discRadius, name);
     assert.equal(atlas.width, atlas.columns * atlas.cell, name);
     assert.equal(atlas.height, Math.ceil(atlas.count / atlas.columns) * atlas.cell, name);
     assert.ok(atlas.cell > TEXELS, `${name}: a margin round each stone`);
@@ -107,7 +111,7 @@ test('the atlas holds the stones side by side, each a disc with a clear margin',
       const left = (index % atlas.columns) * atlas.cell;
       const top = Math.floor(index / atlas.columns) * atlas.cell;
       const middle = Math.floor(atlas.cell / 2);
-      assert.equal(alphaAt(atlas, left + middle, top + middle), 255, `${name} ${index}: opaque middle`);
+      assert.ok(index === stones.length || alphaAt(atlas, left + middle, top + middle) === 255, `${name} ${index}: opaque middle`);
       assert.equal(alphaAt(atlas, left, top), 0, `${name} ${index}: clear corner`);
       cells.push(cell(atlas, index).join(','));
     }
@@ -116,9 +120,9 @@ test('the atlas holds the stones side by side, each a disc with a clear margin',
 });
 
 test('the same draw paints the same stones; another draw others', () => {
-  const a = dotRecipePictures('granite', 32, 5).pattern.rgba;
-  const b = dotRecipePictures('granite', 32, 5).pattern.rgba;
-  const c = dotRecipePictures('granite', 32, 6).pattern.rgba;
+  const a = dotRecipePictures('granite', 32, 5).stones.map((stone) => stone.rgba);
+  const b = dotRecipePictures('granite', 32, 5).stones.map((stone) => stone.rgba);
+  const c = dotRecipePictures('granite', 32, 6).stones.map((stone) => stone.rgba);
   assert.deepEqual(a, b);
   assert.notDeepEqual(a, c);
 });

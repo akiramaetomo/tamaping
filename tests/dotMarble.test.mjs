@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { DOT_MARBLE, DOT_MARBLE_NAMES, DOT_MARBLE_TEXTURE_SIZE, dotMarbleColorFor, dotMarblePictures } from '../.test-build/render/dotMarble.js';
-import { DEFAULT_SETTINGS, PARTICLE_SKIN_CHOICES, RECIPE_SKIN_CHOICES } from '../.test-build/sim/settings.js';
+import { DEFAULT_SETTINGS, PARTICLE_SKIN_CHOICES, RECIPE_SKIN_CHOICES, skinHasClearGlass } from '../.test-build/sim/settings.js';
 import { PRESET_TUNING_KEYS, normalizePresetSettings, presetFromSettings } from '../.test-build/sim/presets.js';
 import { settingsFromUrl, skinFromUrlParams } from '../.test-build/app/urlSettings.js';
 
@@ -55,6 +55,60 @@ test('dot marble pictures are a disc at 128 texels: clear corners, covered centr
       assert.ok(texel(pictures.pattern, centre, centre)[3] > 100, `${name}:${color} centre covered`);
     }
   }
+});
+
+test('a filled marble has no clear part inside the disc and keeps its colours', () => {
+  for (const name of DOT_MARBLE_NAMES) {
+    for (const color of COLORS) {
+      for (const size of [32, 128]) {
+        const glass = dotMarblePictures(name, color, size, true).pattern;
+        const half = dotMarblePictures(name, color, size, true, 0.5).pattern;
+        const solid = dotMarblePictures(name, color, size, true, 1).pattern;
+        for (let y = 0; y < size; y += 1) {
+          for (let x = 0; x < size; x += 1) {
+            const at = `${name}:${color} ${size} ${x},${y}`;
+            const a = texel(glass, x, y);
+            const b = texel(solid, x, y);
+            assert.deepEqual([...b].slice(0, 3), [...a].slice(0, 3), `${at} colour`);
+            assert.ok(a[3] <= texel(half, x, y)[3] && texel(half, x, y)[3] <= b[3], `${at} rises`);
+            if (Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2) < solid.discRadius - 1) {
+              assert.equal(b[3], 255, `${at} solid`);
+            }
+          }
+        }
+      }
+    }
+  }
+});
+
+test('the glass can be set apart: the eye stays as dense, the glass goes from clear to opaque', () => {
+  const size = 128;
+  const middle = size / 2;
+  const opaque = dotMarblePictures('catseye', 'tint', size, true, 0, { density: 1, edge: 'dark' });
+  for (const edge of ['dark', 'faint', 'bright']) {
+    const pictures = [0, 0.3, 0.6, 1].map((density) => dotMarblePictures('catseye', 'tint', size, true, 0, { density, edge }));
+    for (const { pattern } of pictures) {
+      assert.ok(texel(pattern, middle, middle + 6)[3] > 0.9 * 255, `${edge}: the eye`);
+    }
+    // The glass beside the eye, 0.62 of the radius up.
+    const beside = pictures.map(({ pattern }) => texel(pattern, middle, middle - 39)[3] / 255);
+    assert.ok(beside[0] < 0.1 && Math.abs(beside[1] - 0.3) < 0.1, `${edge}: ${beside}`);
+    assert.ok(beside[1] < beside[2] && beside[2] < beside[3] && beside[3] === 1, `${edge}: ${beside}`);
+    assert.deepEqual(pictures[3], opaque, `${edge}: opaque glass has one look`);
+  }
+  // Clear glass keeps a rim, far less dense than the dark one.
+  const rim = (edge) => texel(dotMarblePictures('catseye', 'tint', size, true, 0, { density: 0, edge }).pattern, middle, 4)[3] / 255;
+  assert.ok(rim('faint') > 0.05 && rim('faint') < rim('bright') && rim('bright') < rim('dark'), `${['faint', 'bright', 'dark'].map(rim)}`);
+});
+
+test('Glass is in presets, 30% by default, and lives only on marbles with clear glass', () => {
+  assert.equal(DEFAULT_SETTINGS.particleSkinGlass, 0.3);
+  const saved = presetFromSettings({ ...DEFAULT_SETTINGS, particleSkinGlass: 0.65 });
+  assert.equal(normalizePresetSettings(saved).particleSkinGlass, 0.65);
+  assert.equal(normalizePresetSettings({ ...saved, particleSkinGlass: 7 }).particleSkinGlass, 1);
+  const { particleSkinGlass: _glass, ...old } = saved;
+  assert.equal(normalizePresetSettings(old).particleSkinGlass, 0.3);
+  assert.deepEqual(PARTICLE_SKIN_CHOICES.filter(skinHasClearGlass), ['glass', 'swirl', 'catseye']);
 });
 
 test('way A (tint) draws in greys only, so the dot colour sets the hue', () => {

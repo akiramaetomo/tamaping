@@ -267,24 +267,65 @@ function onionskinPalette(color: DotMarbleColor): Palette {
 // greys, so white that stays white needs a picture of its own.
 export type DotMarblePictures = { pattern: SkinPixels; milk: SkinPixels | null; light: SkinPixels };
 
+// The glass set apart from the body (spec `Glass: the glass apart from the
+// body`; technique: docs/tech/marble-textures.md, `Clear Glass`). `density`: 0 clear, 1 opaque. `edge`: what is left of the
+// rim as the glass clears: `dark` the dense rim of every marble so far,
+// `faint` nearly nothing (the dots', user 2026-12-16), `bright` a soft light
+// ring in the dot's colour. All three can be seen on `glass-samples.html`.
+export type GlassEdge = 'dark' | 'faint' | 'bright';
+export type GlassLook = { density: number; edge: GlassEdge };
+export const DOT_GLASS_EDGE: GlassEdge = 'faint';
+
+// The rim of fully clear glass: its opacity, where it starts (in radii), how
+// far its colour is taken toward white, and the black shade over it.
+export const CLEAR_EDGES = {
+  faint: { rim: 0.22, from: 0.74, light: 0.35, shade: 0.04 },
+  bright: { rim: 0.55, from: 0.74, light: 0.6, shade: 0 },
+} as const;
+
+type GlassBody = { centre: number; rim: number; from: number; light: number; shade: number };
+
+// Opaque glass is the same for every edge; the clear one takes the edge's
+// values, straight lines between.
+function glassBody(glass: GlassLook | null): GlassBody {
+  const knobs = DOT_MARBLE;
+  const full = { rim: knobs.glassRim, from: 0.45, light: 0, shade: knobs.rimShade };
+  if (!glass) {
+    return { centre: knobs.glassCentre, ...full };
+  }
+  const centre = glass.density;
+  const clear = glass.edge === 'dark' ? full : CLEAR_EDGES[glass.edge];
+  const between = (key: keyof typeof full) => clear[key] + (full[key] - clear[key]) * centre;
+  return { centre, rim: Math.max(between('rim'), centre), from: between('from'), light: between('light'), shade: between('shade') };
+}
+
 // `gloss` false leaves the white highlight and the rim arc out of the
-// light; the rim shade and way B's glow stay.
+// light; the rim shade and way B's glow stay. `solid` (0 to 1) fills the
+// glass: at 1 the pattern has no clear part left (the Particles' `Opacity`
+// at 100%); its colours stay. `glass`: the glass's own density
+// and edge (the dots' `Glass`); null: as in `DOT_MARBLE` (the Ball).
 export function dotMarblePictures(
   name: DotMarbleName,
   color: DotMarbleColor,
   size = DOT_MARBLE_TEXTURE_SIZE,
   gloss = true,
+  solid = 0,
+  glass: GlassLook | null = null,
 ): DotMarblePictures {
+  const body = glassBody(glass);
   const colours = palette(name, color);
   // Half an edge's width in disc radii (paintPicture leaves one texel of
   // border, so the disc is size / 2 - 1 texels in radius).
   const edge = (EDGE_TEXELS / 2) / (size / 2 - 1);
   const light = name === 'strobe'
     ? (x: number, y: number, r: number, out: Px) => paintStrobeLight(gloss, x, y, r, out)
-    : (x: number, y: number, r: number, out: Px) => paintLight(colours.caustic, gloss, x, y, r, out);
+    : (x: number, y: number, r: number, out: Px) => paintLight(colours.caustic, gloss, body.shade, x, y, r, out);
   const milky = name === 'onionskin' && color === 'tint';
   return {
-    pattern: paintPicture(size, 1, true, (x, y, r, out) => paintPattern(name, colours, edge, x, y, r, out)),
+    pattern: paintPicture(size, 1, true, (x, y, r, out) => {
+      paintPattern(name, colours, edge, body, x, y, r, out);
+      out.a += (1 - out.a) * solid;
+    }),
     milk: milky
       ? paintPicture(size, 1, true, (x, y, r, out) => paintOnionMilk(lensRadius(r), Math.atan2(y, x), edge, out))
       : null,
@@ -311,15 +352,16 @@ function inside(distance: number, edge: number) {
   return 1 - smoothstep(-edge, edge, distance);
 }
 
-function paintPattern(name: DotMarbleName, colours: Palette, edge: number, x: number, y: number, r: number, out: Px) {
+function paintPattern(name: DotMarbleName, colours: Palette, edge: number, glass: GlassBody, x: number, y: number, r: number, out: Px) {
   const knobs = DOT_MARBLE;
   if (name === 'strobe') {
     paintStrobe(colours, edge, x, y, r, out);
     return;
   }
   // The glass, darker and thicker toward the rim (a gradient, not an edge).
-  const rimward = smoothstep(0.45, 1, r);
-  over(out, mix(colours.glass, colours.glassRim, rimward), knobs.glassCentre + (knobs.glassRim - knobs.glassCentre) * rimward * rimward);
+  const rimward = smoothstep(glass.from, 1, r);
+  const rimColour = mix(colours.glassRim, WHITE, glass.light);
+  over(out, mix(colours.glass, rimColour, rimward), glass.centre + (glass.rim - glass.centre) * rimward * rimward);
   const rho = lensRadius(r);
   if (name === 'glass') {
     paintCore(colours.core, rho, knobs.coreRadius, edge, out);
@@ -458,9 +500,9 @@ function paintEye(colours: Palette, x: number, y: number, edge: number, out: Px)
   over(out, scale(colour, seam), blade * 0.95);
 }
 
-function paintLight(caustic: Rgb | null, gloss: boolean, x: number, y: number, r: number, out: Px) {
+function paintLight(caustic: Rgb | null, gloss: boolean, shade: number, x: number, y: number, r: number, out: Px) {
   const knobs = DOT_MARBLE;
-  over(out, [0, 0, 0], knobs.rimShade * smoothstep(0.55, 1, r) ** 2);
+  over(out, [0, 0, 0], shade * smoothstep(0.55, 1, r) ** 2);
   const toward = x * LIGHT_X + y * LIGHT_Y;
   const side = -x * LIGHT_Y + y * LIGHT_X;
   if (caustic) {

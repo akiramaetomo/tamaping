@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>ガラスの縁の見本 - TamaPing</title>
+    <!--
+      Development page, served by the dev server at /glass-samples.html (not
+      part of the app build). It keeps the three ways to draw the rim of
+      clear glass side by side, drawn by the app's own code
+      (src/render/dotMarble.ts). Technique: docs/tech/marble-textures.md,
+      `Clear Glass`.
+    -->
+  </head>
+  <body>
+    <main>
+      <h1>ガラスの縁の見本</h1>
+      <p>
+        ビー玉のガラスだけを透明にしたときの、縁の描き方 3 種類です。アプリと同じコードで描いています。
+        TamaPing の粒は <b>Faint・30%</b> を使っています（2026-12-16 に決定）。
+      </p>
+      <form id="controls"></form>
+      <section id="samples"></section>
+      <h2>ガラスの濃さ 0〜100%</h2>
+      <section id="levels"></section>
+    </main>
+    <script type="module" src="/src/samples/glassSamples.ts"></script>
+  </body>
+</html>

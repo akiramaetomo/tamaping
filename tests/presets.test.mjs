@@ -249,7 +249,7 @@ test('preset import maps removed or unknown shapes to Circle and clamps effect v
   const settings = preset.settings;
   assert.equal(settings.particleShape, 'circle');
   assert.equal(settings.ballShape, 'circle');
-  assert.equal(settings.particleShapeOpacity, 1.35);
+  assert.equal(settings.particleShapeOpacity, 1);
   assert.equal(settings.ballShapeOpacity, 0);
   assert.equal(settings.particleShapeCurve, -1);
   assert.equal(settings.particleFxRaysCurve, -0.75);

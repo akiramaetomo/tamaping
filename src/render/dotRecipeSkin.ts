@@ -1,9 +1,10 @@
 // Recipe skins on the dots, each dot its own stone (spec `Proposed: recipe
 // skins on the dots, each dot its own stone`). All dots are drawn in one
 // batch, which takes one picture; so several stones of the recipe's kind
-// (`varyRecipe`) are painted side by side into one picture (an atlas), and
-// each dot shows one of them, turned by its own angle and mirrored for
-// half of the dots. The light is one picture for all. Pure: no DOM, no Pixi.
+// (`varyRecipe`) are painted, to lie side by side in one picture
+// (`skinSheet.ts`), and each dot shows one of them, turned by its own angle
+// and mirrored for half of the dots. The light is one picture for all.
+// Pure: no DOM, no Pixi.
 //
 // Which dot shows which stone comes from a draw (`seed`): drawn anew when
 // the skin is drawn fresh, kept while playing.
@@ -16,28 +17,12 @@ import { RECIPE_SKINS, recipeLight, recipePattern, varyRecipe, type RecipeSkinNa
 export const DOT_RECIPE_VARIANTS = 8;
 export const DOT_RECIPE_LARGE_VARIANTS = 4;
 export const DOT_RECIPE_LARGE_TEXELS = 256;
-// Stones per row of the atlas.
-const ATLAS_COLUMNS = 4;
 
 export function dotRecipeVariantCount(texels: number) {
   return texels >= DOT_RECIPE_LARGE_TEXELS ? DOT_RECIPE_LARGE_VARIANTS : DOT_RECIPE_VARIANTS;
 }
 
-// An atlas of `count` square cells, `cell` texels wide, `columns` to a row.
-// Each cell holds one stone's disc, `discRadius` texels in radius, centred,
-// with clear texels round it so that smaller mip levels do not mix
-// neighbours.
-export type DotRecipeAtlas = {
-  width: number;
-  height: number;
-  cell: number;
-  columns: number;
-  count: number;
-  discRadius: number;
-  rgba: Uint8ClampedArray;
-};
-
-export type DotRecipePictures = { pattern: DotRecipeAtlas; light: SkinPixels };
+export type DotRecipePictures = { stones: SkinPixels[]; light: SkinPixels };
 
 // The dots' pictures for a recipe: `count` stones of `texels` each, from
 // the draw `seed`, and the light at the same size.
@@ -50,27 +35,8 @@ export function dotRecipePictures(
 ): DotRecipePictures {
   const recipe = RECIPE_SKINS[name];
   const random = seededRandom(seed);
-  // The disc keeps its size in texels; the cell adds a clear margin.
-  const margin = Math.max(2, Math.round(texels / 16));
-  const cell = texels + 2 * margin;
-  const columns = Math.min(ATLAS_COLUMNS, count);
-  const rows = Math.ceil(count / columns);
-  const width = columns * cell;
-  const height = rows * cell;
-  const rgba = new Uint8ClampedArray(width * height * 4);
-  let discRadius = texels / 2;
-  for (let index = 0; index < count; index += 1) {
-    const stone = recipePattern(varyRecipe(recipe, random), texels);
-    discRadius = stone.discRadius;
-    const left = (index % columns) * cell + margin;
-    const top = Math.floor(index / columns) * cell + margin;
-    for (let row = 0; row < texels; row += 1) {
-      const from = row * texels * 4;
-      rgba.set(stone.rgba.subarray(from, from + texels * 4), ((top + row) * width + left) * 4);
-    }
-  }
   return {
-    pattern: { width, height, cell, columns, count, discRadius, rgba },
+    stones: Array.from({ length: count }, () => recipePattern(varyRecipe(recipe, random), texels)),
     light: recipeLight(recipe, texels, gloss),
   };
 }

@@ -125,6 +125,14 @@ test('audio debug lines keep current diagnostic keys and n/a number formatting',
     outputLatencyMs: Number.NaN,
     clockStepMs: 10.1587,
     clockStepMaxMs: 20.3,
+    audioClock: 'smooth',
+    worklet: 'off',
+    playback: { underrunEvents: 3, underrunMs: 12.5, totalMs: 60000, averageLatencyMs: 42 },
+    clockChunkMs: 56,
+    clockStallShare: 0.7,
+    clockCoarse: true,
+    lookaheadUsedMs: 74.3,
+    clockLeadMs: 31.2,
     activeVoices: 18,
     maxVoices: 20,
     activeBallVoices: 2,
@@ -197,6 +205,9 @@ test('audio debug lines keep current diagnostic keys and n/a number formatting',
   assert.ok(lines.includes('audio_output_latency_ms=n/a'));
   assert.ok(lines.includes('audio_clock_step_ms=10.16'));
   assert.ok(lines.includes('audio_clock_step_max_ms=20.30'));
+  assert.ok(lines.includes('audio_worklet=off'));
+  assert.ok(lines.includes('audio_underruns=3 underrun_ms=12.5 of_ms=60000 avg_latency_ms=42.0'));
+  assert.ok(lines.includes('audio_clock=smooth coarse=yes stall=0.70 chunk_ms=56.00 lookahead_used_ms=74.3 lead_ms=31.2'));
   assert.ok(!lines.some((line) => line.startsWith('fps=')));
   assert.ok(lines.includes('audio_max_ball_triggers_per_frame=1'));
   assert.ok(lines.includes('audio_max_particle_triggers_per_frame=7'));

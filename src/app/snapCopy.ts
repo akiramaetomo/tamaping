@@ -40,6 +40,7 @@ const fx = (card: 'ball' | 'particles'): SnapCopyGroup[] => {
     { id: `${card}.skin`, keys: [k('Skin')] },
     { id: `${card}.skinColor`, keys: [k('SkinColor')] },
     { id: `${card}.gloss`, keys: [k('SkinGloss')] },
+    ...(card === 'particles' ? [{ id: 'particles.glass', keys: ['particleSkinGlass'] as const }] : []),
   ];
 };
 

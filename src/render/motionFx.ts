@@ -236,17 +236,22 @@ export function scaledAlpha(alpha: number, multiplier: number) {
   return Number.isFinite(value) ? Math.max(0, Math.min(value, 1)) : 0;
 }
 
-// A body's fill alpha under the shape's `Opacity`. Up to 100% it is the
-// plain multiplier; from 100% to the slider's top (`max`) the alpha rises in
-// a straight line from its own value to 1, so the top is fully opaque
-// whatever the palette's alpha.
-export function bodyAlpha(alpha: number, opacity: number, max: number) {
-  if (!(opacity > 1)) {
-    return scaledAlpha(alpha, opacity);
+// A body's alpha under the shape's `Opacity` (0 to 1): nothing at 0, its
+// own `alpha` at the `usual` opacity (`USUAL_OPACITY`), fully opaque at 1
+// whatever the palette's alpha; straight lines between.
+export function bodyAlpha(alpha: number, opacity: number, usual: number) {
+  if (!(opacity > usual)) {
+    return scaledAlpha(alpha, opacity / usual);
   }
-  const base = scaledAlpha(alpha, 1);
-  const share = max > 1 ? Math.min((opacity - 1) / (max - 1), 1) : 1;
-  return base + (1 - base) * share;
+  const own = scaledAlpha(alpha, 1);
+  return own + (1 - own) * solidShare(opacity, usual);
+}
+
+// How far `Opacity` is from the usual one (0) to fully opaque (1). A glass
+// skin's picture is itself partly clear, so it is filled by the same share
+// (`dotMarblePictures`); else 100% would still show what lies behind.
+export function solidShare(opacity: number, usual: number) {
+  return opacity > usual ? Math.min((opacity - usual) / (1 - usual), 1) : 0;
 }
 
 export function trailAlpha(factor: number) {

@@ -1,0 +1,85 @@
+:root {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  padding: 16px;
+  background: #05070b;
+  color: #e8eef6;
+  font: 15px/1.6 system-ui, "Hiragino Sans", sans-serif;
+}
+
+main {
+  max-width: 860px;
+  margin: 0 auto;
+}
+
+h1 {
+  margin: 0 0 4px;
+  font-size: 1.3rem;
+}
+
+h2 {
+  margin: 20px 0 6px;
+  font-size: 1.05rem;
+}
+
+p {
+  margin: 4px 0;
+  color: #9aa8b8;
+}
+
+#controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 12px 0;
+}
+
+#controls label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+#controls output {
+  width: 3em;
+}
+
+#samples,
+#levels {
+  display: grid;
+  gap: 10px;
+}
+
+#samples {
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+}
+
+#levels {
+  grid-template-columns: repeat(6, 1fr);
+}
+
+figure {
+  margin: 0;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  border: 1px solid #2a3546;
+  border-radius: 8px;
+}
+
+figcaption {
+  margin-top: 4px;
+  color: #9aa8b8;
+  font-size: 0.85rem;
+}
+
+figcaption b {
+  color: #e8eef6;
+  font-size: 1rem;
+}

@@ -375,6 +375,14 @@ export type RetriggerTuning = {
 // not be (`unavailable`: an old browser or a page that is not secure).
 export type RetriggerState = 'ready' | 'loading' | 'unavailable';
 
+// `?worklet=off` (diagnostic, 2026-12-14): the AudioWorklet module is not
+// loaded, so the context renders as it did before 0.5.0 (Chrome moves the
+// rendering to the AudioWorklet thread once a module is added). The spin
+// sound then plays without plucks.
+export function workletAllowedFromParams(params: URLSearchParams): boolean {
+  return params.get('worklet')?.trim().toLowerCase() !== 'off';
+}
+
 // The overlay's part: `retrig=4 A=5ms R=300ms rate=12Hz pluck=peg` (with
 // `fit=0.42` while the plucks are shortened to fit; `pluck=rate` with
 // `?pluck=rate`), `retrig=off`, or the worklet's

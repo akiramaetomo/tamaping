@@ -22,6 +22,7 @@ import {
 } from './stereoOutput';
 import { SpinVoice, type SpinSoundTuning } from './spinSound';
 import { loadRetriggerWorklet, type PluckMode, type RetriggerState } from './spinRetrigger';
+import { SteadyAudioClock, type AudioClockMode } from './steadyClock';
 
 type AudioTuning = Pick<
   DotpingSettings,
@@ -57,6 +58,27 @@ export type AudioDiagnostics = {
   outputLatencyMs: number;
   clockStepMs: number;
   clockStepMaxMs: number;
+  // `?aclock=`: how the frame's start time is found (`smooth` or `legacy`).
+  audioClock: AudioClockMode;
+  // `?worklet=off` turns the AudioWorklet module off; the state it is in.
+  worklet: 'off' | RetriggerState;
+  // `playbackStats`, where the browser has it.
+  playback: {
+    underrunEvents: number;
+    underrunMs: number;
+    totalMs: number;
+    averageLatencyMs: number;
+  } | null;
+  // The output's chunk (time-weighted median clock advance), ms.
+  clockChunkMs: number;
+  // Share of recent frames that saw `currentTime` stand still.
+  clockStallShare: number;
+  // Whether the output is coarse (`SteadyAudioClock.isCoarse`).
+  clockCoarse: boolean;
+  // The lookahead the last frame used, ms (`smooth` adds its margin).
+  lookaheadUsedMs: number;
+  // How far the last frame's clock was ahead of `currentTime`, ms.
+  clockLeadMs: number;
   activeVoices: number;
   maxVoices: number;
   activeBallVoices: number;
@@ -146,6 +168,13 @@ type ActiveVoice = {
 
 type AudioFamily = 'ball' | 'particle';
 
+type PlaybackStatsLike = {
+  underrunEvents?: number;
+  underrunDuration?: number;
+  totalDuration?: number;
+  averageLatency?: number;
+};
+
 type VoiceRequest = {
   family: AudioFamily;
   impact: ImpactEvent;
@@ -173,7 +202,6 @@ const [MIN_RELEASE_MS, MAX_RELEASE_MS] = SETTING_RANGES.audioReleaseMs;
 const FREQUENCY_TABLE_SIZE = 18;
 const SILENCE_GAIN = 0.0001;
 const STOLEN_RATE_WINDOW_MS = 1000;
-const CLOCK_STEP_HISTORY = 120;
 const MIN_IMPACT_GAIN = 0.0001;
 const MAX_IMPACT_GAIN = 0.05;
 const TABLE_SHAPE = [
@@ -198,8 +226,10 @@ export class AudioEngine {
   private stealReleaseSeconds = DEFAULT_STEAL_FADE_MS / 1000;
   private attackCurve: AttackCurve = DEFAULT_ATTACK_CURVE;
   private lookaheadSeconds = DEFAULT_LOOKAHEAD_MS / 1000;
-  private lastObservedContextTime = -1;
-  private clockSteps: number[] = [];
+  // The output's clock as seen by the page, and each frame's start time.
+  private readonly clock = new SteadyAudioClock();
+  private lastLookaheadUsedSeconds = DEFAULT_LOOKAHEAD_MS / 1000;
+  private lastClockLeadSeconds = 0;
   private stolenTimestamps: number[] = [];
   private frameSequence = 0;
   private lastResumeStatus: AudioDiagnostics['lastResumeStatus'] = 'not_requested';
@@ -226,6 +256,28 @@ export class AudioEngine {
   // What fires a pluck (`?pluck=rate` keeps 0.5.0's plucks); the app sets it
   // from the URL.
   pluckMode: PluckMode = 'peg';
+  // `?worklet=off`: never load the AudioWorklet module (set before sound
+  // starts; diagnostic).
+  workletAllowed = true;
+  // Chrome's `AudioContext.playbackStats` (formerly `playoutStats`): how often
+  // and how long the output ran short since the context started. Null where
+  // the browser has neither.
+  private playbackStats(): AudioDiagnostics['playback'] {
+    const context = this.context as (AudioContext & {
+      playbackStats?: PlaybackStatsLike;
+      playoutStats?: PlaybackStatsLike;
+    }) | null;
+    const stats = context?.playbackStats ?? context?.playoutStats;
+    if (!stats || typeof stats.underrunEvents !== 'number') {
+      return null;
+    }
+    return {
+      underrunEvents: stats.underrunEvents,
+      underrunMs: (stats.underrunDuration ?? Number.NaN) * 1000,
+      totalMs: (stats.totalDuration ?? Number.NaN) * 1000,
+      averageLatencyMs: (stats.averageLatency ?? Number.NaN) * 1000,
+    };
+  }
 
   get activeVoiceCount() {
     return this.voices;
@@ -262,10 +314,16 @@ export class AudioEngine {
       contextSampleRate: this.context?.sampleRate ?? 0,
       baseLatencyMs: (this.context?.baseLatency ?? Number.NaN) * 1000,
       outputLatencyMs: (this.context?.outputLatency ?? Number.NaN) * 1000,
-      clockStepMs: (this.clockSteps[this.clockSteps.length - 1] ?? Number.NaN) * 1000,
-      clockStepMaxMs: this.clockSteps.length > 0
-        ? Math.max(...this.clockSteps) * 1000
-        : Number.NaN,
+      clockStepMs: this.clock.lastStep * 1000,
+      clockStepMaxMs: this.clock.maxStep * 1000,
+      audioClock: this.clock.mode,
+      worklet: this.workletAllowed ? this.retriggerState : 'off',
+      playback: this.playbackStats(),
+      clockChunkMs: this.clock.chunk * 1000,
+      clockStallShare: this.clock.stallShare,
+      clockCoarse: this.clock.isCoarse(this.lookaheadSeconds),
+      lookaheadUsedMs: this.lastLookaheadUsedSeconds * 1000,
+      clockLeadMs: this.lastClockLeadSeconds * 1000,
       activeVoices: this.voices,
       maxVoices: this.maxVoices,
       activeBallVoices: this.activeVoiceCountByFamily('ball'),
@@ -397,17 +455,14 @@ export class AudioEngine {
     this.lookaheadSeconds = Math.max(lookaheadMs, 0) / 1000;
   }
 
-  // Records how far `currentTime` moves between frames. Its granularity shows
-  // the audio chunk size seen by the main thread on this device.
-  private observeContextClock(context: AudioContext) {
-    const time = context.currentTime;
-    if (this.lastObservedContextTime >= 0 && time > this.lastObservedContextTime) {
-      this.clockSteps.push(time - this.lastObservedContextTime);
-      if (this.clockSteps.length > CLOCK_STEP_HISTORY) {
-        this.clockSteps.shift();
-      }
-    }
-    this.lastObservedContextTime = time;
+  // `smooth` by default; `?aclock=legacy` keeps the plain
+  // `currentTime + lookahead` anchor.
+  get audioClockMode(): AudioClockMode {
+    return this.clock.mode;
+  }
+
+  set audioClockMode(mode: AudioClockMode) {
+    this.clock.mode = mode;
   }
 
   private triggerTiming() {
@@ -474,8 +529,10 @@ export class AudioEngine {
       ...createEmptyFrameDiagnostics(),
       lastRawImpacts: impacts.length,
     };
+    // How far `currentTime` moves between frames: the audio chunk size seen
+    // by the main thread on this device (`audio/steadyClock.ts`).
     if (this.context) {
-      this.observeContextClock(this.context);
+      this.clock.observe(this.context.currentTime, performance.now());
     }
 
     if (!this.enabled) {
@@ -511,8 +568,12 @@ export class AudioEngine {
 
     const startOffsets = this.voiceStartOffsets(selected);
     // Every event of this frame is scheduled from one anchor that lies ahead of
-    // audio the browser may already have rendered.
-    const anchor = context.currentTime + this.lookaheadSeconds;
+    // audio the browser may already have rendered. The anchor moves on with
+    // the page's time between clock advances (`audio/steadyClock.ts`).
+    const reading = this.clock.read(context.currentTime, this.lookaheadSeconds);
+    const anchor = reading.anchor;
+    this.lastLookaheadUsedSeconds = reading.lookahead;
+    this.lastClockLeadSeconds = reading.carried;
     const gains: number[] = [];
     for (let index = 0; index < selected.length; index += 1) {
       const request = selected[index];
@@ -522,7 +583,7 @@ export class AudioEngine {
         continue;
       }
       if (this.activeVoiceCountByFamily(request.family) >= this.maxVoicesForFamily(request.family)) {
-        const stoleVoice = this.stealVoiceForFamily(request.family, anchor);
+        const stoleVoice = this.stealVoiceForFamily(request.family, anchor, anchor - context.currentTime);
         if (!stoleVoice) {
           this.lastFrame.lastSkippedVoiceCap = selected.length - index;
           this.recordGainDiagnostics(gains);
@@ -562,9 +623,13 @@ export class AudioEngine {
     if (!this.context) {
       const context = new AudioContext();
       this.context = context;
-      void loadRetriggerWorklet(context).then((ready) => {
-        this.retriggerState = ready ? 'ready' : 'unavailable';
-      });
+      if (this.workletAllowed) {
+        void loadRetriggerWorklet(context).then((ready) => {
+          this.retriggerState = ready ? 'ready' : 'unavailable';
+        });
+      } else {
+        this.retriggerState = 'unavailable';
+      }
     }
     return this.context;
   }
@@ -776,7 +841,8 @@ export class AudioEngine {
     this.lastFrame.lastGainAverage = total / gains.length;
   }
 
-  private stealVoiceForFamily(family: AudioFamily, anchor: number) {
+  // `leadSeconds`: how far the anchor lies ahead of `currentTime`.
+  private stealVoiceForFamily(family: AudioFamily, anchor: number, leadSeconds: number) {
     const voice = this.oldestVoiceByFamily(family);
     if (!voice) {
       return false;
@@ -814,7 +880,7 @@ export class AudioEngine {
     this.releaseVoice(
       voice,
       false,
-      Math.ceil((this.lookaheadSeconds + releaseSeconds) * 1000) + 20,
+      Math.ceil((Math.max(leadSeconds, 0) + releaseSeconds) * 1000) + 20,
     );
     return true;
   }

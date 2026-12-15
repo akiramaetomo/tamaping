@@ -160,6 +160,7 @@ export const PRESET_TUNING_KEYS = [
   'particleSkin',
   'particleSkinColor',
   'particleSkinGloss',
+  'particleSkinGlass',
   'ballSkin',
   'ballSkinColor',
   'ballSkinGloss',
@@ -770,6 +771,7 @@ export function normalizePresetSettings(value: unknown): PresetSettings {
     particleSkin: oneOf(source.particleSkin, PARTICLE_SKIN_CHOICES) ?? base.particleSkin,
     particleSkinColor: oneOf(source.particleSkinColor, PARTICLE_SKIN_COLORS) ?? base.particleSkinColor,
     particleSkinGloss: oneOf(source.particleSkinGloss, ['on', 'off'] as const) ?? base.particleSkinGloss,
+    particleSkinGlass: rangeValue(source.particleSkinGlass, base.particleSkinGlass, SETTING_RANGES.particleSkinGlass),
     // `Skin` (2026-12-05): presets from before it load `Plain` (`off`).
     ballSkin: oneOf(source.ballSkin, BALL_SKIN_CHOICES) ?? base.ballSkin,
     // The Ball's `Skin` colours and `Gloss` (2026-12-06): presets from before
