@@ -3,6 +3,15 @@ import {
   type AudioSpinSound,
   type AudioWaveform,
   BALL_SKIN_CHOICES,
+  FISH_SKINS,
+  CRAWLER_BUILDS,
+  CRAWLER_PATTERNS,
+  CRAWLER_SKINS,
+  CRAWL_SWAYS,
+  CRAWL_WANDERS,
+  CRAWLER_WAVES,
+  DOT_RESISTANCES,
+  PARTICLE_SHAPES,
   PARTICLE_SKIN_CHOICES,
   PARTICLE_SKIN_COLORS,
   BODY_SHAPES,
@@ -15,6 +24,7 @@ import {
   SHAPE_TURNS,
   type ShapeTurn,
 } from './settings';
+import { koiCoats, storedKoi } from './koi';
 import { FACTORY_PRESET_DEFINITION_DATA } from './factoryPresetData';
 import { factoryPresetGenreLabel } from './factoryPresetGenres';
 import { STARTER_USER_PRESET_DATA } from './starterPresetData';
@@ -145,7 +155,23 @@ export const PRESET_TUNING_KEYS = [
   'audioParticleVolume',
   'audioSpinVolume',
   'particleShape',
+  'particleCrawlerBuild',
+  'particleCrawlerSkin',
+  'particleCrawlerPattern',
+  'particleCrawlerSquirm',
+  'particleCrawlerWave',
+  'particleCrawl',
+  'particleCrawlWander',
+  'particleCrawlTurns',
+  'particleCrawlSway',
+  'particleCrawlPulse',
+  'particleResistance',
   'particleShapeTurn',
+  'particleTurnTime',
+  'particleKeel',
+  'particleWeave',
+  'particleWeaveTurn',
+  'particleWeaveSight',
   'particleShapeCurve',
   'particleShapeOpacity',
   'particleFxRays',
@@ -161,6 +187,8 @@ export const PRESET_TUNING_KEYS = [
   'particleSkinColor',
   'particleSkinGloss',
   'particleSkinGlass',
+  'particleFishSkin',
+  'particleKoi',
   'ballSkin',
   'ballSkinColor',
   'ballSkinGloss',
@@ -737,8 +765,27 @@ export function normalizePresetSettings(value: unknown): PresetSettings {
     audioSpinVolume: volumeValue(source.audioSpinVolume, base.audioSpinVolume),
     // Shapes and effects (round 10). Missing keys take the defaults, so a
     // preset saved before them always looks the same.
-    particleShape: normalizeShape(source.particleShape) ?? base.particleShape,
+    particleShape: oneOf(source.particleShape, PARTICLE_SHAPES) ?? base.particleShape,
+    // `Crawler`, `Crawl` and `Resistance` (2026-12-20): presets from before
+    // them load the defaults, which change nothing.
+    particleCrawlerBuild: oneOf(source.particleCrawlerBuild, CRAWLER_BUILDS) ?? base.particleCrawlerBuild,
+    particleCrawlerSkin: oneOf(source.particleCrawlerSkin, CRAWLER_SKINS) ?? base.particleCrawlerSkin,
+    particleCrawlerPattern: oneOf(source.particleCrawlerPattern, CRAWLER_PATTERNS) ?? base.particleCrawlerPattern,
+    particleCrawlerSquirm: booleanValue(source.particleCrawlerSquirm, base.particleCrawlerSquirm),
+    particleCrawl: rangeValue(source.particleCrawl, base.particleCrawl, SETTING_RANGES.particleCrawl),
+    particleCrawlWander: oneOf(source.particleCrawlWander, CRAWL_WANDERS) ?? base.particleCrawlWander,
+    particleCrawlTurns: booleanValue(source.particleCrawlTurns, base.particleCrawlTurns),
+    particleCrawlerWave: oneOf(source.particleCrawlerWave, CRAWLER_WAVES) ?? base.particleCrawlerWave,
+    particleCrawlSway: oneOf(source.particleCrawlSway, CRAWL_SWAYS) ?? base.particleCrawlSway,
+    particleCrawlPulse: booleanValue(source.particleCrawlPulse, base.particleCrawlPulse),
+    particleResistance: oneOf(source.particleResistance, DOT_RESISTANCES) ?? base.particleResistance,
     particleShapeTurn: shapeTurnValue(source.particleShapeTurn, base.particleShapeTurn),
+    // `Turn time` (2026-12-17): presets from before it turn at once.
+    particleTurnTime: rangeValue(source.particleTurnTime, base.particleTurnTime, SETTING_RANGES.particleTurnTime),
+    particleKeel: rangeValue(source.particleKeel, base.particleKeel, SETTING_RANGES.particleKeel),
+    particleWeave: booleanValue(source.particleWeave, base.particleWeave),
+    particleWeaveTurn: rangeValue(source.particleWeaveTurn, base.particleWeaveTurn, SETTING_RANGES.particleWeaveTurn),
+    particleWeaveSight: rangeValue(source.particleWeaveSight, base.particleWeaveSight, SETTING_RANGES.particleWeaveSight),
     particleShapeCurve: rangeValue(source.particleShapeCurve, base.particleShapeCurve, FX_RANGES.curve),
     particleShapeOpacity: rangeValue(source.particleShapeOpacity, base.particleShapeOpacity, FX_RANGES.particleShapeOpacity),
     particleFxRays: booleanValue(source.particleFxRays, base.particleFxRays),
@@ -772,6 +819,10 @@ export function normalizePresetSettings(value: unknown): PresetSettings {
     particleSkinColor: oneOf(source.particleSkinColor, PARTICLE_SKIN_COLORS) ?? base.particleSkinColor,
     particleSkinGloss: oneOf(source.particleSkinGloss, ['on', 'off'] as const) ?? base.particleSkinGloss,
     particleSkinGlass: rangeValue(source.particleSkinGlass, base.particleSkinGlass, SETTING_RANGES.particleSkinGlass),
+    // The fish's `Skin` and its coats (2026-12-17): presets from before them
+    // load `Plain`.
+    particleFishSkin: oneOf(source.particleFishSkin, FISH_SKINS) ?? base.particleFishSkin,
+    particleKoi: typeof source.particleKoi === 'string' ? storedKoi(koiCoats(source.particleKoi)) : base.particleKoi,
     // `Skin` (2026-12-05): presets from before it load `Plain` (`off`).
     ballSkin: oneOf(source.ballSkin, BALL_SKIN_CHOICES) ?? base.ballSkin,
     // The Ball's `Skin` colours and `Gloss` (2026-12-06): presets from before

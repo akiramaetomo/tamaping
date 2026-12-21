@@ -1,0 +1,121 @@
+:root {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background: #05070b;
+  color: #e8eef6;
+  font: 14px/1.5 system-ui, "Hiragino Sans", sans-serif;
+}
+
+#field {
+  position: relative;
+  height: 62vh;
+  border-bottom: 1px solid #2a3546;
+}
+
+#field canvas,
+#close {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#close {
+  height: 220px;
+}
+
+#status {
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  margin: 0;
+  color: #9aa8b8;
+  font: 11px/1.35 ui-monospace, monospace;
+  pointer-events: none;
+}
+
+#controls {
+  display: grid;
+  gap: 6px;
+  padding: 10px 8px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.row > span {
+  width: 64px;
+  color: #9aa8b8;
+}
+
+button {
+  min-height: 38px;
+  border: 1px solid #2a3546;
+  border-radius: 8px;
+  padding: 0 10px;
+  background: #0d141f;
+  color: #c9d5e3;
+  font: inherit;
+  white-space: nowrap;
+}
+
+button[aria-pressed='true'] {
+  border-color: #e8eef6;
+  color: #fff;
+}
+
+h1 {
+  margin: 8px;
+  font-size: 1.05rem;
+}
+
+/* Every row stays on one line on a 360 px phone. */
+@media (max-width: 480px) {
+  .row {
+    flex-wrap: nowrap;
+    gap: 4px;
+    font-size: 13px;
+  }
+
+  .row > span {
+    width: 52px;
+    flex: none;
+  }
+
+  button {
+    padding: 0 6px;
+  }
+}
+
+/* English under each Japanese label. */
+.en {
+  display: block;
+  font-size: 11px;
+  line-height: 1.1;
+  color: #7f8da0;
+}
+
+button[aria-pressed='true'] .en {
+  color: #c9d5e3;
+}
+
+@media (max-width: 480px) {
+  .en {
+    font-size: 9.5px;
+  }
+
+  .mark {
+    font-size: 9px;
+    letter-spacing: -1px;
+  }
+}
+
+.row[hidden] {
+  display: none;
+}

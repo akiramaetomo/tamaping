@@ -7,6 +7,7 @@ import {
 } from './afterglow';
 import { type BallSkin, type SkinPicture, ballSkinFor, destroyBallSkin } from './ballSkin';
 import { SPIN_BLUR_SHUTTER, spinBlurIndex } from './spinBlur';
+import { CrawlerLayer, type CrawlerLook } from './crawlerLayer';
 import { FIXED_STEP_SECONDS } from '../sim/fixedStep';
 import { RAY_TEXTURE_RADIUS, rayTexture, redrawRayTexture } from './fxTextures';
 import {
@@ -147,6 +148,8 @@ export class PixiRenderer {
   // light over it does not. Under `control`, so the grip ring stays on top.
   private ballSkin: BallSkin | null = null;
   private particleSkin: ParticleSkinChoice = 'off';
+  private fishKoi: string | null = null;
+  private particleTurnTime = 0;
   private particleSkinColor: ParticleSkinColor = 'tint';
   private particleSkinGloss = true;
   private particleSkinSeed: number | null = null;
@@ -184,6 +187,9 @@ export class PixiRenderer {
   private ballGlowSpeed = 0;
   private ballGlowAt = -1;
   private particleFx: MotionFx = NO_MOTION_FX;
+  // `Shape` `Crawler`: its look, or null for every other shape.
+  private crawlerLook: CrawlerLook | null = null;
+  private readonly crawlerLayer = new CrawlerLayer();
   private ballFx: MotionFx = NO_MOTION_FX;
   private spriteParticles: SpriteParticleLayer | null = null;
   private tableWidth = -1;
@@ -284,6 +290,8 @@ export class PixiRenderer {
     this.spriteParticles = new SpriteParticleLayer(this.particleRimWidthPercent, this.rayDrawing);
     this.spriteParticles.fixSkinSeed(this.particleSkinSeed);
     this.spriteParticles.setSkin(this.particleSkin === 'off' ? null : this.particleSkin, this.particleSkinColor, this.particleSkinGloss);
+    this.spriteParticles.setFishKoi(this.fishKoi);
+    this.spriteParticles.turnTime = this.particleTurnTime;
     this.afterglow.prestamps.addChild(this.spriteParticles.prestamps);
     this.afterglow.stamps.addChild(this.spriteParticles.stamps);
     this.afterglow.erasers.addChild(this.spriteParticles.erasers);
@@ -292,6 +300,7 @@ export class PixiRenderer {
       this.ballAfterglow.view,
       this.afterglow.view,
       this.spriteParticles.view,
+      this.crawlerLayer.view,
       this.ballTrail,
       this.ballSkinView,
       this.control,
@@ -303,15 +312,31 @@ export class PixiRenderer {
   }
 
   render(snapshot: WorldSnapshot) {
-    const afterglows = this.beginAfterglow();
+    // Crawlers replace the dots' own drawing and effects while they act.
+    const crawlers = this.crawlerLook && snapshot.crawlers ? snapshot.crawlers : null;
+    const afterglows = this.beginAfterglow(crawlers === null);
     // The table is redrawn only when its size changes.
     if (snapshot.width !== this.tableWidth || snapshot.height !== this.tableHeight) {
       this.tableWidth = snapshot.width;
       this.tableHeight = snapshot.height;
       this.drawTable(snapshot.width, snapshot.height);
     }
-    if (this.spriteParticles) {
-      this.drawSpriteParticles(this.spriteParticles, snapshot);
+    if (crawlers && this.crawlerLook) {
+      if (this.spriteParticles) this.spriteParticles.view.visible = false;
+      this.crawlerLayer.draw(
+        crawlers,
+        snapshot.width,
+        snapshot.height,
+        this.app.stage.scale.x * this.app.renderer.resolution,
+        this.crawlerLook,
+        this.particleFx.opacity,
+      );
+    } else {
+      this.crawlerLayer.hide();
+      if (this.spriteParticles) {
+        this.spriteParticles.view.visible = true;
+        this.drawSpriteParticles(this.spriteParticles, snapshot);
+      }
     }
     this.drawControl(snapshot);
     for (const afterglow of afterglows) {
@@ -340,10 +365,10 @@ export class PixiRenderer {
   // Before the bodies are updated: sizes the buffers in use and draws the
   // stamps that can only show last frame's pose. The rest is drawn in
   // finish().
-  private beginAfterglow() {
+  private beginAfterglow(dotsDrawn: boolean) {
     const running: AfterglowBuffer[] = [];
     const viewScale = this.app.stage.scale.x;
-    const particles = this.particleFx.afterglow && this.spriteParticles !== null;
+    const particles = this.particleFx.afterglow && this.spriteParticles !== null && dotsDrawn;
     const start = (buffer: AfterglowBuffer | null, on: boolean) => {
       if (!buffer) {
         return;
@@ -371,6 +396,7 @@ export class PixiRenderer {
     this.afterglow?.destroy();
     this.ballAfterglow?.destroy();
     this.spriteParticles?.destroy();
+    this.crawlerLayer.destroy();
     this.ballRays?.texture.destroy(true);
     this.ballSparkle?.texture.destroy(true);
     this.app.destroy(true);
@@ -477,6 +503,24 @@ export class PixiRenderer {
     this.spriteParticles?.setSkin(choice === 'off' ? null : choice, color, gloss);
   }
 
+  // The fish dots' koi coats (`sim/koi.ts`), or null for the plain fish.
+  setFishKoi(koi: string | null) {
+    this.fishKoi = koi;
+    this.spriteParticles?.setFishKoi(koi);
+  }
+
+  // The dots' `Turn time`, in seconds (`facing.ts`).
+  setParticleTurnTime(seconds: number) {
+    this.particleTurnTime = seconds;
+    if (this.spriteParticles) {
+      this.spriteParticles.turnTime = seconds;
+    }
+  }
+
+  get fishSkinLabel() {
+    return this.spriteParticles?.fishSkinLabel ?? null;
+  }
+
   // A new draw of which dot shows which stone, for a recipe skin (a preset
   // opened, spec `Proposed: recipe skins on the dots`).
   drawParticleSkinAnew() {
@@ -498,6 +542,16 @@ export class PixiRenderer {
   // null while off.
   get particleSkinLabel() {
     return this.spriteParticles?.skinLabel ?? null;
+  }
+
+  // `Shape` `Crawler`'s look, or null while the dots have another shape.
+  setCrawlerLook(look: CrawlerLook | null) {
+    this.crawlerLook = look;
+  }
+
+  // For the debug overlay: whether crawlers are drawn this frame.
+  get crawlersDrawn() {
+    return this.crawlerLayer.view.visible;
   }
 
   // The dots' shape and motion effects.
@@ -578,7 +632,7 @@ export class PixiRenderer {
         color = LEADER_COLOR;
         alpha = LEADER_RIM_ALPHA;
       }
-      layer.setParticle(index, dot.x, dot.y, dot.radius, color, alpha, dot.vx, dot.vy, dot.speed, dot.angle);
+      layer.setParticle(index, dot.x, dot.y, dot.radius, color, alpha, dot.vx, dot.vy, dot.speed, dot.angle, dot.facing);
     }
     layer.finishFrame();
 

@@ -1244,6 +1244,41 @@ button:disabled {
   opacity: 0.55;
 }
 
+/* `Sway`: the swing and, under `Body`, the wave count side by side in the
+   select column (`crawlerRows.ts`, `swayRow`). */
+.hud__sway-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+
+/* More specific than the wide screen's `.hud__control .hud__select`, which
+   puts every select of a row in column 2 (the two would overlap). */
+.hud__control .hud__sway-pick .hud__select {
+  grid-column: auto;
+  grid-row: auto;
+  max-width: none;
+  min-width: 0;
+  padding: 0 2px 0 6px;
+}
+
+.hud__sway-pick > [hidden] {
+  display: none;
+}
+
+.hud__sway-na {
+  color: rgb(220 234 255 / 46%);
+  padding-left: 6px;
+}
+
+/* `no crawl` says the swing does nothing, but the select stays plain: the
+   other values (`Body`) still act. */
+.hud__control--sway.is-noted select {
+  opacity: 1;
+}
+
 .hud__toggle.is-disabled {
   color: rgb(220 234 255 / 46%);
 }

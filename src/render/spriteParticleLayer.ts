@@ -10,7 +10,11 @@ import {
   trailTexture,
 } from './fxTextures';
 import { AFTERGLOW_BAND_WIDTH, AFTERGLOW_STAMP_RADIUS, afterglowStampTextures } from './afterglow';
+import { koiCoats } from '../sim/koi';
+import { Facing } from '../sim/facing';
+import { KOI_FISH } from './fishBody';
 import { FishMesh } from './fishMesh';
+import { koiSchool } from './koiPictures';
 import { RayMesh } from './rayMesh';
 import {
   AFTERGLOW_MAX_SECONDS,
@@ -132,9 +136,18 @@ export class SpriteParticleLayer {
   private eraseGrow = 0;
   // Created on first use of the `Fish` shape.
   private fishMesh: FishMesh | null = null;
+  // The koi coats the fish wear (`sim/koi.ts`), or null for the plain fish.
+  private fishKoi: string | null = null;
+  private fishPaintMs = 0;
   private rimWidthPercent: number;
   private shape: ParticleShape = 'circle';
   private shapeTurn: ShapeTurn = 'off';
+  // `Turn time` in seconds, and where each dot's shape faces with `Turn`
+  // `Motion`; the trail and the rays keep the direction of motion.
+  turnTime = 0;
+  private readonly facings: (Facing | null)[] = [];
+  private frameSeconds = 0;
+  private lastFrameAt = -1;
   private raysTurn = false;
   private raysCurve = -0.75;
   // Dot Rays: one instanced mesh that hugs each X (`mesh`, rayMesh.ts), or
@@ -294,8 +307,7 @@ export class SpriteParticleLayer {
         this.sparkles.removeParticles();
       }
       if (shape === 'fish' && !this.fishMesh) {
-        this.fishMesh = new FishMesh();
-        this.view.addChildAt(this.fishMesh.view, this.view.getChildIndex(this.body) + 1);
+        this.createFishMesh();
       }
       if (this.fishMesh) {
         this.fishMesh.view.visible = shape === 'fish';
@@ -310,6 +322,48 @@ export class SpriteParticleLayer {
       }
       this.body.update();
     }
+  }
+
+  private createFishMesh() {
+    const started = performance.now();
+    this.fishMesh = this.fishKoi === null ? new FishMesh() : new FishMesh(koiSchool(koiCoats(this.fishKoi)), KOI_FISH);
+    this.fishMesh.draw(this.rimWidthPercent);
+    this.fishPaintMs = performance.now() - started;
+    this.view.addChildAt(this.fishMesh.view, this.view.getChildIndex(this.body) + 1);
+  }
+
+  // The koi coats, or null for the plain fish, which has another form and so
+  // another mesh. Other coats only change the pictures: the fish swim on.
+  setFishKoi(koi: string | null) {
+    if (koi === this.fishKoi) {
+      return;
+    }
+    const redress = koi !== null && this.fishKoi !== null;
+    this.fishKoi = koi;
+    if (!this.fishMesh) {
+      return;
+    }
+    if (redress && this.shape === 'fish') {
+      const started = performance.now();
+      this.fishMesh.setPictures(koiSchool(koiCoats(koi)));
+      this.fishPaintMs = performance.now() - started;
+      return;
+    }
+    this.fishMesh.destroy();
+    this.fishMesh = null;
+    // Another shape makes the mesh when it becomes a fish again.
+    if (this.shape === 'fish') {
+      this.createFishMesh();
+      this.resetAfterglow();
+    }
+  }
+
+  // For the debug overlay: `koi:kohaku,ogon paint=40ms`, or null without koi
+  // on screen.
+  get fishSkinLabel() {
+    return this.fishKoi !== null && this.shape === 'fish'
+      ? `koi:${this.fishKoi} paint=${Math.round(this.fishPaintMs)}ms`
+      : null;
   }
 
   // `name` null: today's dots. `gloss` false leaves out the highlight. A
@@ -544,6 +598,13 @@ export class SpriteParticleLayer {
     if (this.raysOn && this.rayMesh) {
       this.rayMesh.begin(count, this.pixelsPerUnit);
     }
+    const now = performance.now();
+    // A stalled tab does not jump.
+    this.frameSeconds = this.lastFrameAt < 0 ? 0 : Math.min((now - this.lastFrameAt) / 1000, 0.1);
+    this.lastFrameAt = now;
+    if (this.facings.length > count) {
+      this.facings.length = count;
+    }
     if (this.dirX.length > count) {
       this.dirX.length = count;
       this.dirY.length = count;
@@ -595,6 +656,8 @@ export class SpriteParticleLayer {
     vy = 0,
     speed = 0,
     angle = 0,
+    // Where the simulation has it face (`Keel`); otherwise it is eased here.
+    simFacing?: number,
   ) {
     const turning = this.bodyTurns;
     const spin = this.shapeTurn === 'spin';
@@ -610,6 +673,7 @@ export class SpriteParticleLayer {
     const heading = this.trails.visible || this.raysOn || (turning && !spin)
       ? this.smoothedHeading(index, vx, vy, speed, factor)
       : 0;
+    const facing = turning && !spin ? simFacing ?? this.facingOf(index, heading) : 0;
     if (fish) {
       const life = this.afterglow ? afterglowLife(speed, radius) / AFTERGLOW_MAX_SECONDS : 0;
       fish.setFish(
@@ -619,11 +683,11 @@ export class SpriteParticleLayer {
         radius,
         particleColor(color, bodyAlpha(alpha, this.opacity, USUAL_OPACITY.particle)),
         factor,
-        turning ? (spin ? angle : heading) : null,
+        turning ? (spin ? angle : facing) : null,
         life,
       );
     } else {
-      this.setBody(index, x, y, radius, color, alpha, shapeRotation(this.shape, this.shapeTurn, heading, angle), speed, angle);
+      this.setBody(index, x, y, radius, color, alpha, shapeRotation(this.shape, this.shapeTurn, facing, angle), speed, angle);
     }
     if (this.trails.visible) {
       const trail = effectParticle(
@@ -665,6 +729,10 @@ export class SpriteParticleLayer {
   // starts fresh where it shows again, so no band crosses the gap.
   hideParticle(index: number) {
     this.rayMesh?.hideRay(index);
+    // It faces its way at once where it shows again.
+    if (index < this.facings.length) {
+      this.facings[index] = null;
+    }
     for (const container of [this.body, this.trails, this.rays, this.sparkles]) {
       const sprite = container.particleChildren[index];
       if (sprite) {
@@ -852,6 +920,15 @@ export class SpriteParticleLayer {
     if (this.raysOn) {
       this.rayMesh?.finishFrame();
     }
+  }
+
+  private facingOf(index: number, heading: number) {
+    const facing = this.facings[index];
+    if (!facing) {
+      this.facings[index] = new Facing(heading);
+      return heading;
+    }
+    return facing.update(heading, this.turnTime, this.frameSeconds);
   }
 
   // Per-dot travel direction that turns slowly near rest, so the X and the

@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier2d-compat';
 import { DotpingApp } from './app/DotpingApp';
 import './style.css';
+import './app/koiPicker.css';
 
 async function boot() {
   await RAPIER.init();

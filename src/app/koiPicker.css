@@ -1,0 +1,118 @@
+/* The koi list (`koiPicker.ts`), two coats a row in the width of a card. */
+.hud__fish-skin,
+.hud__crawler {
+  display: grid;
+  gap: 4px;
+}
+
+/* The Crawler help link heads the Crawler group in Details, at the size
+   of a group title (the user, 2026-12-20: larger). */
+.hud__help-link {
+  justify-self: start;
+  color: #8fc3ff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.hud__fish-skin[hidden],
+.hud__crawler[hidden],
+.hud__skin-main[hidden],
+.hud__skin-sub[hidden],
+.koi-picker[hidden] {
+  display: none;
+}
+
+.koi-picker.is-disabled {
+  opacity: 0.45;
+}
+
+.koi-picker {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  max-width: 400px;
+  color: #dceaff;
+  font-size: 13px;
+}
+
+.koi-picker__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.koi-picker__head > span {
+  flex: 1;
+}
+
+.koi-picker button {
+  min-height: 34px;
+  border: 1px solid rgb(164 202 255 / 30%);
+  border-radius: 6px;
+  padding: 0 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.koi-picker button:disabled {
+  opacity: 0.45;
+}
+
+.koi-picker__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.koi-picker__item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.koi-picker__item:has(input:checked) {
+  border-color: rgb(164 202 255 / 45%);
+  background: rgb(164 202 255 / 10%);
+}
+
+.koi-picker__item input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.koi-picker__item canvas {
+  flex: none;
+  width: 64px;
+  height: 34px;
+  border-radius: 4px;
+  /* So that the black and the wild carp show. */
+  background: rgb(164 202 255 / 22%);
+}
+
+/* The My Panel pick marker beside the heading, not over a check box. */
+.koi-picker > .hud__pick {
+  top: 17px;
+}
+
+/* A settings card on a 360 px phone. */
+@media (max-width: 480px) {
+  .koi-picker__item {
+    gap: 3px;
+    padding: 0 2px;
+    line-height: 1.15;
+  }
+
+  .koi-picker__item canvas {
+    width: 56px;
+    height: 30px;
+  }
+}

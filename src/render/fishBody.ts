@@ -15,6 +15,8 @@
 // part in front of the disc centre stays rigid, so the head stays on the
 // physics position.
 
+import { headingDelta } from '../sim/facing';
+
 export type Polygon = Array<[number, number]>;
 
 // phase: tail-beat phase in radians. swing: beat size, 0 (still) to 1.
@@ -87,6 +89,101 @@ export function fishHalfWidth(x: number) {
   return FISH_TAIL_FIN_HALF * Math.sqrt(1 - end * end);
 }
 
+// What differs between fish forms: lengths in radii from the disc centre, the
+// body's outline, and the pectoral fins.
+export interface FishForm {
+  nose: number;
+  tail: number;
+  // Furthest reach sideways of the straight fish, with a little room.
+  halfSpan: number;
+  halfWidth: (x: number) => number;
+  fin: {
+    // Distance of the root's middle behind the disc centre.
+    root: number;
+    length: number;
+    // From straight back (0) to straight out (90 degrees).
+    angle: number;
+    // Half-width of the fin at a share of its length.
+    half: (along: number) => number;
+  };
+}
+
+// The app's fish.
+export const CLASSIC_FISH: FishForm = {
+  nose: FISH_NOSE_RADII,
+  tail: FISH_TAIL_RADII,
+  halfSpan: FISH_HALF_SPAN_RADII,
+  halfWidth: fishHalfWidth,
+  fin: {
+    root: FISH_FIN_ROOT,
+    length: FISH_FIN_LENGTH,
+    angle: FISH_FIN_ANGLE,
+    // A paddle: widest a little past the middle, rounded at the tip.
+    half: (along) => FISH_FIN_HALF * Math.sin(Math.PI * along) ** 0.6 * (0.7 + 0.3 * along),
+  },
+};
+
+// A koi from above, on trial (`/koi-samples.html`). Measured on three photos
+// (platinum, yamabuki and orange ogon): slimmer than the app's fish, widest a
+// third of the way back and full for long after it, the pectoral fins right
+// behind the head and standing out.
+const KOI_LENGTH = 10;
+const KOI_NOSE = 1.7;
+// The knob for slim or stout: the widest part as a share of the length
+// (the photos: 0.19, 0.23, 0.25).
+const KOI_WIDTH = 0.212;
+// Share of the length from the nose, and the width there as a share of the
+// widest (the middle one of the three fish).
+const KOI_OUTLINE: ReadonlyArray<readonly [number, number]> = [
+  [0, 0], [0.015, 0.33], [0.04, 0.52], [0.08, 0.66], [0.12, 0.765], [0.16, 0.845], [0.2, 0.9], [0.26, 0.965], [0.34, 1],
+  [0.42, 0.975], [0.5, 0.905], [0.58, 0.79], [0.66, 0.62], [0.74, 0.42], [0.8, 0.265], [0.85, 0.155],
+  // The tail fin, seen nearly edge-on: a narrow blade.
+  [0.88, 0.14], [0.93, 0.19], [0.97, 0.17], [0.99, 0.1], [1, 0],
+];
+// Over the square root of the length, so the nose comes out round.
+const koiWidth = smoothCurve(KOI_OUTLINE.map(([along, width]) => [Math.sqrt(along), width]));
+
+export const KOI_FISH: FishForm = {
+  nose: KOI_NOSE,
+  tail: KOI_LENGTH - KOI_NOSE,
+  halfSpan: 2.4,
+  halfWidth: (x) => {
+    const along = (KOI_NOSE - x) / KOI_LENGTH;
+    return along <= 0 || along >= 1 ? 0 : (koiWidth(Math.sqrt(along)) * KOI_WIDTH * KOI_LENGTH) / 2;
+  },
+  fin: {
+    root: 0.25 * KOI_LENGTH - KOI_NOSE,
+    length: 1.4,
+    angle: (72 * Math.PI) / 180,
+    // Broad from the root, rounded at the tip.
+    half: (along) => 0.4 * (0.5 + 0.5 * Math.sin((Math.PI / 2) * Math.min(along / 0.7, 1))) * Math.sqrt(1 - along ** 3.5),
+  },
+};
+
+// A smooth curve through the points that never overshoots them (monotone
+// cubic, Fritsch and Carlson).
+function smoothCurve(points: Array<[number, number]>) {
+  const slopes = points.slice(1).map(([x, y], index) => (y - points[index][1]) / (x - points[index][0]));
+  const tangents = points.map((_, index) => {
+    const before = slopes[index - 1] ?? slopes[0];
+    const after = slopes[index] ?? slopes[slopes.length - 1];
+    return before * after <= 0 ? 0 : (2 * before * after) / (before + after);
+  });
+  return (x: number) => {
+    let index = 0;
+    while (index < points.length - 2 && x > points[index + 1][0]) {
+      index += 1;
+    }
+    const [x0, y0] = points[index];
+    const [x1, y1] = points[index + 1];
+    const h = x1 - x0;
+    const t = (x - x0) / h;
+    const u = 1 - t;
+    return (1 + 2 * t) * u * u * y0 + t * u * u * h * tangents[index]
+      + t * t * (3 - 2 * t) * y1 - t * t * u * h * tangents[index + 1];
+  };
+}
+
 // The spine behind the disc centre. Point j sits at arc length `s[j]`; its
 // straight-fish x is -s[j]. With `tailDensity` 0 the points are evenly
 // spaced; above 0 (up to 1) the segments shorten toward the tail, where the
@@ -105,7 +202,7 @@ export class FishSpine {
   private readonly waveSin: Float64Array;
   private readonly curlSize: Float64Array;
 
-  constructor(readonly length: number, readonly segments: number, tailDensity = 0) {
+  constructor(readonly length: number, readonly segments: number, tailDensity = 0, tail = FISH_TAIL_RADII) {
     this.s = new Float64Array(segments + 1);
     for (let index = 0; index <= segments; index += 1) {
       const t = index / segments;
@@ -122,7 +219,7 @@ export class FishSpine {
     for (let index = 0; index < segments; index += 1) {
       this.segmentLength[index] = this.s[index + 1] - this.s[index];
       // Midpoint of the segment, as a share of the tail length.
-      const u = (this.s[index] + this.s[index + 1]) / 2 / FISH_TAIL_RADII;
+      const u = (this.s[index] + this.s[index + 1]) / 2 / tail;
       this.beatSize[index] = FISH_BEAT_ANGLE * u ** 1.5;
       this.waveCos[index] = Math.cos(2 * Math.PI * FISH_WAVES_ON_BODY * u);
       this.waveSin[index] = Math.sin(2 * Math.PI * FISH_WAVES_ON_BODY * u);
@@ -151,25 +248,26 @@ export class FishSpine {
 }
 
 // Fine spine for outlines (the ball, and the texture the mesh bends).
-const OUTLINE_SPINE = new FishSpine(FISH_TAIL_RADII, 160);
-const FIN_ROOT_INDEX = Math.round((FISH_FIN_ROOT / FISH_TAIL_RADII) * OUTLINE_SPINE.segments);
+const outlineSpine = ({ tail }: FishForm) => new FishSpine(tail, 160, 0, tail);
+const OUTLINE_SPINE = outlineSpine(CLASSIC_FISH);
 
 // Body, then the two pectoral fins, for one pose. Fins are separate polygons
 // drawn over the body.
-export function fishParts(pose: FishPose = STRAIGHT_FISH): Polygon[] {
-  const spine = OUTLINE_SPINE.compute(pose);
+export function fishParts(pose: FishPose = STRAIGHT_FISH, form: FishForm = CLASSIC_FISH): Polygon[] {
+  const spine = (form === CLASSIC_FISH ? OUTLINE_SPINE : outlineSpine(form)).compute(pose);
+  const finRootIndex = Math.round((form.fin.root / form.tail) * spine.segments);
   const upper: Polygon = [];
   const lower: Polygon = [];
   // Rigid head front, denser near the nose where the outline curves fast.
   const headSteps = 16;
   for (let index = 0; index < headSteps; index += 1) {
-    const x = FISH_NOSE_RADII * Math.cos(((index / headSteps) * Math.PI) / 2);
-    const w = fishHalfWidth(x);
+    const x = form.nose * Math.cos(((index / headSteps) * Math.PI) / 2);
+    const w = form.halfWidth(x);
     upper.push([x, w]);
     lower.push([x, -w]);
   }
   for (let index = 0; index <= spine.segments; index += 1) {
-    const w = fishHalfWidth(-spine.s[index]);
+    const w = form.halfWidth(-spine.s[index]);
     const nx = -Math.sin(spine.angle[index]);
     const ny = Math.cos(spine.angle[index]);
     upper.push([spine.x[index] + nx * w, spine.y[index] + ny * w]);
@@ -178,14 +276,14 @@ export function fishParts(pose: FishPose = STRAIGHT_FISH): Polygon[] {
   // Nose and tail tip are shared by both sides.
   const body: Polygon = [...upper, ...lower.slice(1, -1).reverse()];
 
-  const rootX = spine.x[FIN_ROOT_INDEX];
-  const rootY = spine.y[FIN_ROOT_INDEX];
-  const rootAngle = spine.angle[FIN_ROOT_INDEX];
+  const rootX = spine.x[finRootIndex];
+  const rootY = spine.y[finRootIndex];
+  const rootAngle = spine.angle[finRootIndex];
   const tx = Math.cos(rootAngle);
   const ty = Math.sin(rootAngle);
-  const rootHalf = fishHalfWidth(-FISH_FIN_ROOT);
+  const rootHalf = form.halfWidth(-form.fin.root);
   const fin = (side: 1 | -1) => {
-    const angle = FISH_FIN_ANGLE + side * FISH_FIN_SCULL * pose.swing * Math.sin(pose.phase);
+    const angle = form.fin.angle + side * FISH_FIN_SCULL * pose.swing * Math.sin(pose.phase);
     // Backward along the body, turned outward to this side.
     const dx = -tx * Math.cos(angle) - side * ty * Math.sin(angle);
     const dy = -ty * Math.cos(angle) + side * tx * Math.sin(angle);
@@ -198,10 +296,9 @@ export function fishParts(pose: FishPose = STRAIGHT_FISH): Polygon[] {
     const other: Polygon = [];
     for (let index = 0; index <= steps; index += 1) {
       const a = index / steps;
-      // A paddle: widest a little past the middle, rounded at the tip.
-      const h = FISH_FIN_HALF * Math.sin(Math.PI * a) ** 0.6 * (0.7 + 0.3 * a);
-      const cx = bx + dx * FISH_FIN_LENGTH * a;
-      const cy = by + dy * FISH_FIN_LENGTH * a;
+      const h = form.fin.half(a);
+      const cx = bx + dx * form.fin.length * a;
+      const cy = by + dy * form.fin.length * a;
       edge.push([cx + px * h, cy + py * h]);
       other.push([cx - px * h, cy - py * h]);
     }
@@ -234,16 +331,7 @@ export function fishSwing(factor: number) {
   return FISH_REST_SWING + (1 - FISH_REST_SWING) * clamp01(factor);
 }
 
-// Signed smallest turn from one heading to the next, in (-pi, pi].
-export function headingDelta(from: number, to: number) {
-  let delta = (to - from) % (Math.PI * 2);
-  if (delta > Math.PI) {
-    delta -= Math.PI * 2;
-  } else if (delta <= -Math.PI) {
-    delta += Math.PI * 2;
-  }
-  return delta;
-}
+export { headingDelta };
 
 // The turn rate eases toward the measured one. It is smoothed before it is
 // limited: a heading that only changes on some frames (the pointer-driven

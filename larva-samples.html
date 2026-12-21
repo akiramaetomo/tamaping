@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>幼虫の試作 - TamaPing</title>
+    <!--
+      Development page, served by the dev server at /larva-samples.html (not
+      part of the app build): soft creatures that crawl over each other
+      (src/sim/softCrowd.ts) drawn by src/render/larvaPaint.ts. Spec:
+      `Proposed: soft creatures that crawl over each other`.
+    -->
+  </head>
+  <body>
+    <main>
+      <div id="field"><canvas id="crowd"></canvas><pre id="status"></pre></div>
+      <div id="controls"></div>
+      <h1>1匹の形（拡大）<small class="en">One body, close up</small></h1>
+      <canvas id="close"></canvas>
+    </main>
+    <script type="module" src="/src/samples/larvaSamples.ts"></script>
+  </body>
+</html>

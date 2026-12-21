@@ -1,4 +1,4 @@
-import { FX_RANGES, type BodyShape, type ShapeTurn } from '../../sim/settings';
+import { FX_RANGES, SETTING_RANGES, type ParticleShape, type ShapeTurn } from '../../sim/settings';
 import type { ControlDefinition, ControlRegistry } from '../controlRegistry';
 import { createEffectToggleRow, createSettingsSubgroup } from '../controls';
 import { rangeSetting, selectSetting, toggleSetting } from '../settingControls';
@@ -29,7 +29,9 @@ export function shapeEffectControls(ctx: CardContext, controls: ControlRegistry,
   const el = (definition: ControlDefinition) => ctx.define(definition);
   const shapeSelect = () => {
     const key = fxKey(card, 'Shape');
-    return el(selectSetting<BodyShape>({
+    // `Crawler` (the dots only) has a body behind the head, which the
+    // physics lays, so a dots' shape reaches the physics too.
+    return el(selectSetting<ParticleShape>({
       id: `${card}.shape`,
       card,
       label: 'Shape',
@@ -39,9 +41,10 @@ export function shapeEffectControls(ctx: CardContext, controls: ControlRegistry,
         ['star', 'Star'],
         ['fish', 'Fish'],
         ['sparkle', 'Sparkle'],
+        ...(card === 'particles' ? [['crawler', 'Crawler'] as [ParticleShape, string]] : []),
       ],
       read: () => ctx.settings()[key],
-      onChange: (value) => ctx.update({ [key]: value as BodyShape }, false),
+      onChange: (value) => ctx.update({ [key]: value as ParticleShape }, card === 'particles'),
     }));
   };
   const fxToggle = (
@@ -89,6 +92,9 @@ export function shapeEffectControls(ctx: CardContext, controls: ControlRegistry,
   };
   const shapeOf = () => ctx.settings()[fxKey(card, 'Shape')];
   const fxOn = (key: FxBoolKey) => () => ctx.settings()[fxKey(card, key)];
+  // A `Crawler` is drawn on its own (`crawlerLayer.ts`): the shape's turn and
+  // the effects do not apply to it.
+  const notCrawler = () => shapeOf() !== 'crawler';
 
   const shape = shapeSelect();
   // Shape `Turn`: `Motion` turns a star, fish or sparkle's front to the
@@ -109,10 +115,42 @@ export function shapeEffectControls(ctx: CardContext, controls: ControlRegistry,
     ],
     read: () => ctx.settings()[turnKey],
     onChange: (value) => ctx.update({ [turnKey]: value as ShapeTurn }, false),
+    enabled: notCrawler,
   }));
   shapeTurn.classList.add('hud__row--keep-visible');
+  // `Turn time` (the dots only, a trial): how long the shape takes to face a
+  // new direction of motion. Greyed unless the shape turns with the motion or
+  // `Keel` (a trial) bends the path toward the facing.
+  const turnTimeRows = card === 'ball' ? [] : [el(rangeSetting({
+    id: 'particles.turnTime',
+    card,
+    label: 'Turn time',
+    panelLabel: 'Particle turn time',
+    min: SETTING_RANGES.particleTurnTime[0],
+    max: SETTING_RANGES.particleTurnTime[1],
+    step: 0.05,
+    slider: () => ctx.settings().particleTurnTime,
+    format: () => `${ctx.settings().particleTurnTime.toFixed(2)} s`,
+    enabled: () => ctx.settings().particleKeel > 0
+      || (shapeOf() !== 'circle' && notCrawler() && ctx.settings().particleShapeTurn === 'motion'),
+    onInput: (value) => ctx.update({ particleTurnTime: value }, false),
+  })), el(rangeSetting({
+    id: 'particles.keel',
+    card,
+    label: 'Keel',
+    panelLabel: 'Particle keel',
+    min: SETTING_RANGES.particleKeel[0],
+    max: SETTING_RANGES.particleKeel[1],
+    step: 0.5,
+    slider: () => ctx.settings().particleKeel,
+    format: () => `${ctx.settings().particleKeel.toFixed(1)} /s`,
+    enabled: () => ctx.settings().particleTurnTime > 0,
+    onInput: (value) => ctx.update({ particleKeel: value }),
+  }))];
+  turnTimeRows.forEach((row) => row.classList.add('hud__row--keep-visible'));
   const shapeDetails = createSettingsSubgroup('Shape', [
     shapeTurn,
+    ...turnTimeRows,
     // The Sparkle's own curve, so a Sparkle and Rays can differ.
     fxRange(
       'shapeCurve', 'Curve', 'sparkle curve', 'ShapeCurve', FX_RANGES.curve, 0.05, formatCurve,
@@ -136,7 +174,7 @@ export function shapeEffectControls(ctx: CardContext, controls: ControlRegistry,
     true,
   );
 
-  const rays = fxToggle('Rays', 'Rays', 'FxRays');
+  const rays = fxToggle('Rays', 'Rays', 'FxRays', notCrawler);
   const raysDetails = effectDetails('Rays', [
     // `Turn`: Rays follow the direction of motion instead of a fixed X.
     fxToggle('RaysTurn', 'Turn', 'FxRaysTurn', fxOn('FxRays'), 'rays turn'),
@@ -148,7 +186,7 @@ export function shapeEffectControls(ctx: CardContext, controls: ControlRegistry,
   // Particles show it as `Tail`: the dot streak reads as a tail, unlike the
   // ball's path trail. The id and setting key stay `Trail` for saved My
   // Panels and `?fx=`.
-  const trail = fxToggle('Trail', card === 'ball' ? 'Trail' : 'Tail', 'FxTrail');
+  const trail = fxToggle('Trail', card === 'ball' ? 'Trail' : 'Tail', 'FxTrail', notCrawler);
   const trailDetails = effectDetails('Trail', [
     fxRange(
       'fxTrailOpacity', 'Opacity', `${card === 'ball' ? 'trail' : 'tail'} opacity`,
@@ -161,7 +199,7 @@ export function shapeEffectControls(ctx: CardContext, controls: ControlRegistry,
   ]);
   // `Afterglow`: the body leaves a glow along its real path that fades out
   // (a feedback buffer). Not `Glow`, which is the Particles speed colour.
-  const afterglow = fxToggle('Afterglow', 'Afterglow', 'FxAfterglow');
+  const afterglow = fxToggle('Afterglow', 'Afterglow', 'FxAfterglow', notCrawler);
   const afterglowDetails = effectDetails('Afterglow', [
     fxRange(
       'fxAfterglowStrength', 'Strength', 'afterglow strength', 'FxAfterglowStrength',

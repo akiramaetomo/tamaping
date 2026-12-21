@@ -2,6 +2,7 @@ import { AudioEngine } from '../audio/audioEngine';
 import { spinSoundDebugLines, spinSoundTuning } from '../audio/spinSound';
 import { pluckModeFromParams, workletAllowedFromParams } from '../audio/spinRetrigger';
 import { audioClockModeFromParams } from '../audio/steadyClock';
+import { dotMotionDebugLines } from './dotMotionDebug';
 import { presetSwitchDebugLines, presetSwitchFromParams, presetSwitchRebuilds } from './presetSwitch';
 import {
   DEFAULT_AUDIO_OUTPUT,
@@ -148,7 +149,12 @@ import {
   workingStateAllowed,
   type WorkingState,
 } from './workingState';
-import { particleSkinSeedFromUrl, settingsFromUrl, skinFromUrlParams } from './urlSettings';
+import {
+  particleSkinSeedFromUrl,
+  settingsFromUrl,
+  skinFromUrlParams,
+  startSpeedFromUrl,
+} from './urlSettings';
 import type { CardContext } from './cards/cardContext';
 import { buildAudioCard } from './cards/audioCard';
 import { buildBallCard } from './cards/ballCard';
@@ -366,6 +372,12 @@ export class DotpingApp {
     this.buildUi();
     this.attachEvents();
     this.restartFrameLoop();
+
+    const startSpeed = startSpeedFromUrl(window.location.search);
+    if (startSpeed !== null) {
+      this.setPresetStart({ ...this.presetStart, particleSpeed: startSpeed });
+      this.applyPresetStart();
+    }
 
     const benchId = this.debugProfile === 'perf'
       ? benchIdFromParams(new URLSearchParams(window.location.search))
@@ -2107,18 +2119,22 @@ export class DotpingApp {
   // secure context and URL switches are on screen (a stale dev server once
   // served a removed Rapier, and plain http slows the iPad). Then the Ball's
   // skin (`?skin=`, `?spinblur=`) and the dots' (`?pskin=`, `?pskincolor=`)
-  // while one is on, since they change what is seen, the old preset switch
+  // while one is on, since they change what is seen, the dots' `Weave`,
+  // `Turn time` and `Keel` while they act, the old preset switch
   // (`?presetswitch=keep`) while used, and the spin sound while it is on,
   // since it changes what is heard.
   private withBuildLine(lines: string[]) {
     const version = (this.rapier as { version?: () => string }).version?.() ?? '';
     const skin = this.renderer?.ballSkinLabel;
     const particleSkin = this.renderer?.particleSkinLabel;
+    const fishSkin = this.renderer?.fishSkinLabel;
     return [
       lines[0],
       ...buildInfoLines(currentBuildInfo(), version, window.location.search, window.isSecureContext),
       ...(skin ? [`ball_skin=${skin}`] : []),
       ...(particleSkin ? [`particle_skin=${particleSkin}`] : []),
+      ...(fishSkin ? [`fish_skin=${fishSkin}`] : []),
+      ...dotMotionDebugLines(this.settings),
       ...presetSwitchDebugLines(this.presetSwitch),
       ...spinSoundDebugLines(
         spinSoundTuning(this.settings),

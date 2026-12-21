@@ -1,0 +1,109 @@
+:root {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background: #05070b;
+  color: #e8eef6;
+  font: 14px/1.5 system-ui, "Hiragino Sans", sans-serif;
+}
+
+#pond {
+  height: 62vh;
+  border-bottom: 1px solid #2a3546;
+}
+
+#pond canvas {
+  display: block;
+}
+
+#controls {
+  display: grid;
+  gap: 6px;
+  padding: 10px 8px;
+}
+
+/* The width of a settings card. */
+.koi-picker {
+  max-width: 340px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.row > span {
+  width: 64px;
+  color: #9aa8b8;
+}
+
+button {
+  min-height: 38px;
+  border: 1px solid #2a3546;
+  border-radius: 8px;
+  padding: 0 10px;
+  background: #0d141f;
+  color: #c9d5e3;
+  font: inherit;
+  white-space: nowrap;
+}
+
+button[aria-pressed='true'] {
+  border-color: #e8eef6;
+  color: #fff;
+}
+
+button:disabled {
+  opacity: 0.35;
+}
+
+h1 {
+  margin: 8px;
+  font-size: 1.05rem;
+}
+
+#gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 8px;
+  padding: 0 8px 24px;
+}
+
+figure {
+  margin: 0;
+}
+
+figcaption {
+  color: #9aa8b8;
+}
+
+.fish {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.fish canvas {
+  width: 100%;
+}
+
+/* Every row stays on one line on a 360 px phone. */
+@media (max-width: 480px) {
+  .row {
+    flex-wrap: nowrap;
+    gap: 4px;
+    font-size: 13px;
+  }
+
+  .row > span {
+    width: 52px;
+    flex: none;
+  }
+
+  button {
+    padding: 0 6px;
+  }
+}

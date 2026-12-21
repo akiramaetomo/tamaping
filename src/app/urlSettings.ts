@@ -48,6 +48,65 @@ export const MARBLE_SCENE_SETTINGS = {
   gravityMode: 'none',
 } as const satisfies Partial<DotpingSettings>;
 
+// `?fx=school`: a school of koi that avoid each other, for judging the dots'
+// `Weave`. No Ball until the screen is touched, and bounces without loss, so
+// the fish keep swimming.
+const SCHOOL_SCENE_SETTINGS = {
+  controlBallMode: 'touch',
+  particleShape: 'fish',
+  particleShapeTurn: 'motion',
+  particleTurnTime: 0,
+  particleFishSkin: 'koi',
+  particleCount: 30,
+  particleRadius: 8,
+  particleLinearDamping: 0,
+  particleWeave: true,
+  collisionMode: 'collision-physical',
+  gravityMode: 'none',
+  contactRestitution: 1,
+  wallRestitution: 1,
+} as const satisfies Partial<DotpingSettings>;
+// `?fx=crawler`: a crowd of larvae that crawl and lie on each other, for
+// judging `Shape` `Crawler`, `Crawl` and `Resistance` (spec `Proposed: the
+// soft creatures in the app`). No Ball until the screen is touched; dots
+// overlap, so they can ride over each other.
+export const CRAWLER_SCENE_SETTINGS = {
+  controlBallMode: 'touch',
+  particleShape: 'crawler',
+  particleCrawlerBuild: 'slender',
+  particleCrawlerSkin: 'larva',
+  particleCount: 30,
+  particleRadius: 10,
+  particleSizeSpread: 0,
+  particleLinearDamping: 0,
+  particleCrawl: 20,
+  particleCrawlWander: 'normal',
+  particleCrawlTurns: true,
+  particleResistance: 'head',
+  particleWeave: false,
+  collisionMode: 'independence-overlapping',
+  gravityMode: 'none',
+  tiltMode: 'off',
+} as const satisfies Partial<DotpingSettings>;
+// `?fx=snake`: a few thin snakes whose bodies lie in a wave on the ground,
+// for judging `Body wave` (spec `Step 2 proposed: the snake's rows`). As
+// `?fx=crawler` otherwise; `Damping` 0 so they keep the full 150 px/s.
+export const SNAKE_SCENE_SETTINGS = {
+  ...CRAWLER_SCENE_SETTINGS,
+  particleCrawlerBuild: 'thin',
+  particleCrawlerSkin: 'snake',
+  particleCrawlerPattern: 'blotches',
+  particleCrawlerWave: 'one',
+  particleCount: 10,
+  particleCrawl: 150,
+} as const satisfies Partial<DotpingSettings>;
+// px/s at the start, an easy swim; the default start is slower.
+const SCHOOL_SPEED = 70;
+
+export function startSpeedFromUrl(search: string): number | null {
+  return (new URLSearchParams(search).get('fx') ?? '').split(',').includes('school') ? SCHOOL_SPEED : null;
+}
+
 export function settingsFromUrl(defaults: DotpingSettings, search: string): DotpingSettings {
   const params = new URLSearchParams(search);
   const settings = { ...defaults };
@@ -167,6 +226,18 @@ export function settingsFromUrl(defaults: DotpingSettings, search: string): Dotp
   // looking at the dots' marbles (`?pskin=`) up close.
   if (fx.includes('marbles')) {
     Object.assign(settings, MARBLE_SCENE_SETTINGS);
+  }
+
+  if (fx.includes('school')) {
+    Object.assign(settings, SCHOOL_SCENE_SETTINGS);
+  }
+
+  if (fx.includes('crawler')) {
+    Object.assign(settings, CRAWLER_SCENE_SETTINGS);
+  }
+
+  if (fx.includes('snake')) {
+    Object.assign(settings, SNAKE_SCENE_SETTINGS);
   }
 
   if (fx.includes('swerve') || fx.includes('flick')) {

@@ -41,6 +41,16 @@ const fx = (card: 'ball' | 'particles'): SnapCopyGroup[] => {
     { id: `${card}.skinColor`, keys: [k('SkinColor')] },
     { id: `${card}.gloss`, keys: [k('SkinGloss')] },
     ...(card === 'particles' ? [{ id: 'particles.glass', keys: ['particleSkinGlass'] as const }] : []),
+    ...(card === 'particles' ? [
+      { id: 'particles.turnTime', keys: ['particleTurnTime'] as const },
+      { id: 'particles.keel', keys: ['particleKeel'] as const },
+      { id: 'particles.fishSkin', keys: ['particleFishSkin'] as const },
+      { id: 'particles.koi', keys: ['particleKoi'] as const },
+      { id: 'particles.crawlerBuild', keys: ['particleCrawlerBuild'] as const },
+      { id: 'particles.crawlerSkin', keys: ['particleCrawlerSkin'] as const },
+      { id: 'particles.crawlerPattern', keys: ['particleCrawlerPattern'] as const },
+      { id: 'particles.crawlerSquirm', keys: ['particleCrawlerSquirm'] as const },
+    ] : []),
   ];
 };
 
@@ -75,6 +85,16 @@ export const SNAP_COPY_GROUPS: readonly SnapCopyGroup[] = [
   { id: 'particles.sizeSpread', keys: ['particleSizeSpread'] },
   { id: 'particles.weight', keys: ['particleMass'] },
   { id: 'particles.damping', keys: ['particleLinearDamping'] },
+  { id: 'particles.weave', keys: ['particleWeave'] },
+  { id: 'particles.weave-agility', keys: ['particleWeaveTurn'] },
+  { id: 'particles.weave-sight', keys: ['particleWeaveSight'] },
+  { id: 'particles.crawl', keys: ['particleCrawl'] },
+  { id: 'particles.crawlWander', keys: ['particleCrawlWander'] },
+  { id: 'particles.crawlTurns', keys: ['particleCrawlTurns'] },
+  // `Sway` and its `Body` wave count: one row (`crawlerRows.ts`).
+  { id: 'particles.crawlSway', keys: ['particleCrawlSway', 'particleCrawlerWave'] },
+  { id: 'particles.crawlPulse', keys: ['particleCrawlPulse'] },
+  { id: 'particles.resistance', keys: ['particleResistance'] },
   { id: 'particles.color', keys: ['particlePalette'] },
   { id: 'particles.rim', keys: ['particleRimWidth'] },
   { id: 'particles.glow', keys: ['particleGlowMode'] },

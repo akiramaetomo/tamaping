@@ -66,12 +66,13 @@ export default defineConfig(({ command, mode }) => ({
   plugins: [buildInfoPlugin(command === "serve" ? "dev" : "build")],
   base: "/",
   // `spin-lab.html`: `Spin Lab`, built with the app (`switches.html` is a
-  // dev page and is not built).
+  // dev page and is not built). `crawler-help.html`: the Crawler help page.
   build: {
     rollupOptions: {
       input: {
         main: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "index.html"),
         spinLab: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "spin-lab.html"),
+        crawlerHelp: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "crawler-help.html"),
       },
     },
   },

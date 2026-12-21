@@ -21,9 +21,17 @@ export function applyRendererSettings(
   renderer.setBallSkinChoice(settings.ballSkin, settings.ballSkinColor, settings.ballSkinGloss === 'on');
   renderer.setBallSkinSpinBlur(settings.ballSkinSpinBlur === 'on');
   renderer.setParticleSkin(settings.particleSkin, settings.particleSkinColor, settings.particleSkinGloss === 'on');
+  // Before the shape, so a work with koi paints them once.
+  renderer.setFishKoi(settings.particleFishSkin === 'koi' ? settings.particleKoi : null);
+  renderer.setParticleTurnTime(settings.particleTurnTime);
   renderer.setParticleGlass(settings.particleSkinGlass);
+  renderer.setCrawlerLook(settings.particleShape === 'crawler'
+    ? { skin: settings.particleCrawlerSkin, pattern: settings.particleCrawlerPattern, squirm: settings.particleCrawlerSquirm }
+    : null);
   renderer.setParticleFx({
-    shape: settings.particleShape,
+    // `Crawler` draws its own bodies; past `SOFT_MAX_COUNT` the dots show as
+    // circles.
+    shape: settings.particleShape === 'crawler' ? 'circle' : settings.particleShape,
     shapeTurn: settings.particleShapeTurn,
     shapeCurve: settings.particleShapeCurve,
     opacity: settings.particleShapeOpacity,

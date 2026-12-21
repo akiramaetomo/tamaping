@@ -6,8 +6,8 @@
 //   npm run structure -- --top 20   longer function list
 //
 // Layer rule (`AGENTS.md`, Repository Rules; `docs/development-workflow.md`,
-// `Code Audits`): nothing in `sim`, `render` or `audio` imports from `app`
-// or `spinLab`, and `sim` imports neither `render` nor `audio`.
+// `Code Audits`): nothing in `sim`, `render` or `audio` imports from `app`,
+// `spinLab` or `samples`, and `sim` imports neither `render` nor `audio`.
 // A cycle counts only when every import in it is a runtime import:
 // `import type` disappears from the built code.
 // Function length and branch points are pointers for an audit, not limits.
@@ -22,9 +22,9 @@ const topArg = process.argv.indexOf('--top');
 const top = topArg > 0 ? Number(process.argv[topArg + 1]) || 12 : 12;
 
 const FORBIDDEN = {
-  sim: ['app', 'spinLab', 'render', 'audio'],
-  render: ['app', 'spinLab'],
-  audio: ['app', 'spinLab'],
+  sim: ['app', 'spinLab', 'samples', 'render', 'audio'],
+  render: ['app', 'spinLab', 'samples'],
+  audio: ['app', 'spinLab', 'samples'],
 };
 // Files that hold only preset data: left out of the function list.
 const DATA_FILES = /(factoryPresetData|starterPresetData)\.ts$/;

@@ -1,14 +1,12 @@
 import { Buffer, BufferUsage, CanvasSource, Geometry, GlProgram, Mesh, Shader, Texture } from 'pixi.js';
 import { AFTERGLOW_MAX_SECONDS, AFTERGLOW_SECONDS } from './motionFx';
 import {
-  FISH_HALF_SPAN_RADII,
-  FISH_LENGTH_RADII,
-  FISH_NOSE_RADII,
-  FISH_TAIL_RADII,
+  CLASSIC_FISH,
   FishMotion,
   FishSpine,
   STRAIGHT_FISH,
   fishParts,
+  type FishForm,
   type FishPose,
   type Polygon,
 } from './fishBody';
@@ -21,13 +19,6 @@ import {
 const MARGIN = 4;
 const TEXTURE_WIDTH = 512;
 const TEXTURE_HEIGHT = 272;
-// Texels per physics radius (53).
-const TEXELS = Math.floor((TEXTURE_WIDTH - 2 * MARGIN) / FISH_LENGTH_RADII);
-const HEAD_X = MARGIN + FISH_TAIL_RADII * TEXELS;
-// Texture edges in radii from the disc centre.
-const FRONT_EDGE = (TEXTURE_WIDTH - HEAD_X) / TEXELS;
-const BACK_EDGE = HEAD_X / TEXELS;
-const SIDE_EDGE = TEXTURE_HEIGHT / 2 / TEXELS;
 // Bend resolution: segments behind the disc centre, shorter toward the
 // tail where the curl bends most (the last is a third of the first). The
 // part in front stays rigid, so it needs one column at the texture's front
@@ -48,8 +39,32 @@ const AFTERGLOW_HALF_WIDTH_RADII = 1.3;
 // Longest frame step for the beat, so a stalled tab does not jump.
 const MAX_FRAME_SECONDS = 0.1;
 
-if (FRONT_EDGE < FISH_NOSE_RADII || SIDE_EDGE < FISH_HALF_SPAN_RADII) {
-  throw new Error('Fish texture is too small for the fish');
+// Where a form's straight fish lies in its picture.
+type Layout = {
+  // Texels per physics radius (53 for the app's fish).
+  texels: number;
+  // The disc centre's column.
+  headX: number;
+  // The picture's edges in radii from the disc centre.
+  front: number;
+  back: number;
+  side: number;
+};
+
+function pictureLayout(form: FishForm): Layout {
+  const texels = Math.floor((TEXTURE_WIDTH - 2 * MARGIN) / (form.nose + form.tail));
+  const headX = MARGIN + form.tail * texels;
+  const layout = {
+    texels,
+    headX,
+    front: (TEXTURE_WIDTH - headX) / texels,
+    back: headX / texels,
+    side: TEXTURE_HEIGHT / 2 / texels,
+  };
+  if (layout.front < form.nose || layout.side < form.halfSpan) {
+    throw new Error('Fish texture is too small for the fish');
+  }
+  return layout;
 }
 
 // Same maths as the particle shader: tint and alpha per vertex, with
@@ -85,6 +100,10 @@ void main(void) {
 }
 `;
 
+// A fish with a painted picture keeps the picture's own colours: the dot's
+// colour gives only its opacity here, and still colours the afterglow.
+const PAINTED_FRAGMENT = FRAGMENT.replace('* vColor;', '* vColor.a;');
+
 // Afterglow stamp: the fish's colour as light, and the glow's life (aLife,
 // a share of the longest life) as alpha, as afterglowTint does for
 // sprites. Both fall from the fish's centre line to its sides, so the glow
@@ -115,7 +134,7 @@ void main(void) {
 }
 `;
 
-const STAMP_FRAGMENT = `
+const stampFragment = (texels: number) => `
 varying vec2 vUV;
 varying vec3 vRgb;
 varying float vLife;
@@ -123,7 +142,7 @@ varying float vLife;
 uniform sampler2D uTexture;
 
 void main(void) {
-  float side = (vUV.y - 0.5) * ${(TEXTURE_HEIGHT / TEXELS).toFixed(4)} / ${AFTERGLOW_HALF_WIDTH_RADII.toFixed(4)};
+  float side = (vUV.y - 0.5) * ${(TEXTURE_HEIGHT / texels).toFixed(4)} / ${AFTERGLOW_HALF_WIDTH_RADII.toFixed(4)};
   float profile = texture2D(uTexture, vUV).a * clamp(1.0 - side * side, 0.0, 1.0);
   gl_FragColor = vec4(vRgb * profile, vLife * profile);
 }
@@ -142,13 +161,20 @@ void main(void) {
 }
 `;
 
+// A painted coat (`koiPaint.ts`): the colour at a point of the straight fish,
+// in radii. `paintCoat` makes its picture. The pictures of a school lie in a
+// grid in the one texture, so it is still one draw call.
+export type FishCoat = (x: number, y: number) => readonly [number, number, number];
+const COAT_COLUMNS = 8;
+
 export class FishMesh {
   readonly view: Mesh<Geometry, Shader>;
   private readonly source: CanvasSource;
   private readonly texture: Texture;
-  private readonly spine = new FishSpine(BACK_EDGE, SEGMENTS, TAIL_DENSITY);
+  private readonly layout: Layout;
+  private readonly spine: FishSpine;
   // Half-height of each column, in radii; column 0 is the front edge.
-  private readonly extents = columnExtents([FRONT_EDGE, ...this.spine.s].map((s, col) => (col === 0 ? s : -s)));
+  private readonly extents: Float64Array;
   private readonly motions: FishMotion[] = [];
   private positions = new Float32Array(0);
   private colors = new Uint32Array(0);
@@ -168,16 +194,30 @@ export class FishMesh {
   // frame's bend; drawn after, the footprint shows this frame's.
   private afterglow: { stamp: Mesh<Geometry, Shader>; footprint: Mesh<Geometry, Shader> } | null = null;
 
-  constructor() {
+  // Columns and rows of pictures in the texture; 1 and 1 without any.
+  private grid: readonly [number, number] = [1, 1];
+  private uvs = new Float32Array(0);
+  private uvBuffer: Buffer | null = null;
+
+  // With `pictures` (`paintCoat`, of the same form), fish `i` wears
+  // `pictures[i % pictures.length]`, and the rim width has no effect.
+  constructor(private pictures: readonly HTMLCanvasElement[] = [], private readonly form: FishForm = CLASSIC_FISH) {
+    this.layout = pictureLayout(form);
+    const { front, back, side } = this.layout;
+    this.spine = new FishSpine(back, SEGMENTS, TAIL_DENSITY, form.tail);
+    this.extents = columnExtents([front, ...[...this.spine.s].map((s) => -s)], form, side);
+    this.grid = pictureGrid(pictures.length);
     const canvas = document.createElement('canvas');
-    canvas.width = TEXTURE_WIDTH;
-    canvas.height = TEXTURE_HEIGHT;
+    canvas.width = TEXTURE_WIDTH * this.grid[0];
+    canvas.height = TEXTURE_HEIGHT * this.grid[1];
     this.source = new CanvasSource({ resource: canvas, autoGenerateMipmaps: true, scaleMode: 'linear' });
     // Same as the round body texture: trilinear blending softened small dots.
     this.source.mipmapFilter = 'nearest';
     this.texture = new Texture({ source: this.source });
     const shader = new Shader({
-      glProgram: GlProgram.from({ vertex: VERTEX, fragment: FRAGMENT, name: 'fish-mesh' }),
+      glProgram: pictures.length > 0
+        ? GlProgram.from({ vertex: VERTEX, fragment: PAINTED_FRAGMENT, name: 'fish-mesh-painted' })
+        : GlProgram.from({ vertex: VERTEX, fragment: FRAGMENT, name: 'fish-mesh' }),
       resources: { uTexture: this.source },
     });
     this.view = new Mesh({ geometry: this.buildGeometry(0), shader, texture: this.texture });
@@ -185,18 +225,59 @@ export class FishMesh {
 
   // Redrawn in place, so the shader's texture binding stays valid.
   draw(rimWidthPercent: number) {
-    if (this.rimWidthPercent === rimWidthPercent) {
+    // Pictures have no rim: one drawing is enough.
+    const wanted = this.pictures.length > 0 ? 100 : rimWidthPercent;
+    if (this.rimWidthPercent === wanted) {
       return;
     }
-    this.rimWidthPercent = rimWidthPercent;
+    this.rimWidthPercent = wanted;
     const canvas = this.source.resource as HTMLCanvasElement;
     const context = canvas.getContext('2d');
     if (!context) {
       throw new Error('2D canvas is not available for the fish texture');
     }
-    context.clearRect(0, 0, TEXTURE_WIDTH, TEXTURE_HEIGHT);
-    drawFish(context, HEAD_X, TEXTURE_HEIGHT / 2, fishParts(STRAIGHT_FISH), rimWidthPercent);
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    if (this.pictures.length === 0) {
+      drawFish(context, this.layout, fishParts(STRAIGHT_FISH, this.form), rimWidthPercent);
+    }
+    this.pictures.forEach((picture, index) => {
+      const [column, row] = this.cell(index);
+      context.drawImage(picture, column * TEXTURE_WIDTH, row * TEXTURE_HEIGHT);
+    });
     this.source.update();
+  }
+
+  // Dresses a painted school anew; the fish swim on, in the same texture.
+  setPictures(pictures: readonly HTMLCanvasElement[]) {
+    this.pictures = pictures;
+    this.grid = pictureGrid(pictures.length);
+    this.source.resize(TEXTURE_WIDTH * this.grid[0], TEXTURE_HEIGHT * this.grid[1], 1);
+    this.rimWidthPercent = -1;
+    this.draw(100);
+    for (let fish = 0; fish < this.count; fish += 1) {
+      this.writeUvs(fish);
+    }
+    this.uvBuffer?.update();
+  }
+
+  private cell(fish: number): [number, number] {
+    const index = this.pictures.length > 0 ? fish % this.pictures.length : 0;
+    return [index % COAT_COLUMNS, Math.floor(index / COAT_COLUMNS)];
+  }
+
+  private writeUvs(fish: number) {
+    const [column, row] = this.cell(fish);
+    const [columns, rows] = this.grid;
+    const { front, headX, texels } = this.layout;
+    for (let col = 0; col < COLUMNS; col += 1) {
+      // Column 0 is the front edge; then the spine from the disc centre
+      // back to the texture's back edge.
+      const textureX = col === 0 ? front : -this.spine.s[col - 1];
+      const u = (column + (headX + textureX * texels) / TEXTURE_WIDTH) / columns;
+      const v = (this.extents[col] * texels) / TEXTURE_HEIGHT;
+      // +y side is lower in the canvas.
+      this.uvs.set([u, (row + 0.5 + v) / rows, u, (row + 0.5 - v) / rows], (fish * VERTICES + col * 2) * 2);
+    }
   }
 
   // Called once per frame before the fish are set.
@@ -276,7 +357,7 @@ export class FishMesh {
         texture: this.texture,
       });
       this.afterglow = {
-        stamp: mesh(STAMP_VERTEX, STAMP_FRAGMENT, 'fish-afterglow', this.stampGeometry ?? this.view.geometry),
+        stamp: mesh(STAMP_VERTEX, stampFragment(this.layout.texels), 'fish-afterglow', this.stampGeometry ?? this.view.geometry),
         footprint: mesh(VERTEX, FOOTPRINT_FRAGMENT, 'fish-footprint', this.view.geometry),
       };
     }
@@ -321,7 +402,7 @@ export class FishMesh {
       positions[offset + 3] = y + lx * sin + ly * cos;
       offset += 4;
     };
-    column(FRONT_EDGE, 0, 0, 1);
+    column(this.layout.front, 0, 0, 1);
     for (let point = 0; point <= SEGMENTS; point += 1) {
       const angle = spine.angle[point];
       column(spine.x[point], spine.y[point], -Math.sin(angle), Math.cos(angle));
@@ -334,22 +415,12 @@ export class FishMesh {
     this.positions = new Float32Array(Math.max(count, 1) * VERTICES * 2);
     this.colors = new Uint32Array(Math.max(count, 1) * VERTICES);
     this.lives = new Float32Array(Math.max(count, 1) * VERTICES);
-    const uvs = new Float32Array(this.positions.length);
+    this.uvs = new Float32Array(this.positions.length);
     const indices = new Uint32Array(Math.max(count, 1) * INDICES);
     for (let fish = 0; fish < count; fish += 1) {
       const vertexBase = fish * VERTICES;
+      this.writeUvs(fish);
       for (let col = 0; col < COLUMNS; col += 1) {
-        // Column 0 is the front edge; then the spine from the disc centre
-        // back to the texture's back edge.
-        const textureX = col === 0 ? FRONT_EDGE : -this.spine.s[col - 1];
-        const u = (HEAD_X + textureX * TEXELS) / TEXTURE_WIDTH;
-        const uvOffset = (vertexBase + col * 2) * 2;
-        const v = (this.extents[col] * TEXELS) / TEXTURE_HEIGHT;
-        // +y side is lower in the canvas.
-        uvs[uvOffset] = u;
-        uvs[uvOffset + 1] = 0.5 + v;
-        uvs[uvOffset + 2] = u;
-        uvs[uvOffset + 3] = 0.5 - v;
         if (col > 0) {
           const a = vertexBase + (col - 1) * 2;
           const i = (fish * (COLUMNS - 1) + col - 1) * 6;
@@ -361,9 +432,10 @@ export class FishMesh {
     this.positionBuffer = new Buffer({ data: this.positions, usage, label: 'fish-positions' });
     this.colorBuffer = new Buffer({ data: this.colors, usage, label: 'fish-colors' });
     this.lifeBuffer = new Buffer({ data: this.lives, usage, label: 'fish-afterglow-lives' });
+    this.uvBuffer = new Buffer({ data: this.uvs, usage, label: 'fish-uvs' });
     const attributes = {
       aPosition: { buffer: this.positionBuffer, format: 'float32x2' as const },
-      aUV: { buffer: new Buffer({ data: uvs, usage, label: 'fish-uvs' }), format: 'float32x2' as const },
+      aUV: { buffer: this.uvBuffer, format: 'float32x2' as const },
       aColor: { buffer: this.colorBuffer, format: 'unorm8x4' as const },
     };
     const indexBuffer = new Buffer({
@@ -379,10 +451,15 @@ export class FishMesh {
   }
 }
 
+function pictureGrid(pictures: number): [number, number] {
+  const count = Math.max(pictures, 1);
+  return [Math.min(count, COAT_COLUMNS), Math.ceil(count / COAT_COLUMNS)];
+}
+
 // Half-height per column (x in radii, front to back): the straight fish's
 // reach between the neighbouring columns, plus the margin.
-function columnExtents(xs: number[]) {
-  const points = fishParts(STRAIGHT_FISH).flat();
+function columnExtents(xs: number[], form: FishForm, side: number) {
+  const points = fishParts(STRAIGHT_FISH, form).flat();
   const extents = new Float64Array(xs.length);
   for (let col = 0; col < xs.length; col += 1) {
     const front = xs[Math.max(col - 1, 0)];
@@ -393,9 +470,40 @@ function columnExtents(xs: number[]) {
         reach = Math.max(reach, Math.abs(y));
       }
     }
-    extents[col] = Math.min(reach + EXTENT_MARGIN, SIDE_EDGE);
+    extents[col] = Math.min(reach + EXTENT_MARGIN, side);
   }
   return extents;
+}
+
+// One coat's picture: its colours inside the fish's outline. Only the
+// texels of the fish are painted, about a quarter of the picture.
+export function paintCoat(coat: FishCoat, form: FishForm = CLASSIC_FISH) {
+  const layout = pictureLayout(form);
+  const { headX, texels } = layout;
+  const canvas = document.createElement('canvas');
+  canvas.width = TEXTURE_WIDTH;
+  canvas.height = TEXTURE_HEIGHT;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) {
+    throw new Error('2D canvas is not available for a fish coat');
+  }
+  drawFish(context, layout, fishParts(STRAIGHT_FISH, form), 100);
+  const image = context.getImageData(0, 0, TEXTURE_WIDTH, TEXTURE_HEIGHT);
+  const { data } = image;
+  for (let row = 0; row < TEXTURE_HEIGHT; row += 1) {
+    for (let column = 0; column < TEXTURE_WIDTH; column += 1) {
+      const at = (row * TEXTURE_WIDTH + column) * 4;
+      if (data[at + 3] === 0) {
+        continue;
+      }
+      const colour = coat((column + 0.5 - headX) / texels, (row + 0.5 - TEXTURE_HEIGHT / 2) / texels);
+      data[at] = colour[0];
+      data[at + 1] = colour[1];
+      data[at + 2] = colour[2];
+    }
+  }
+  context.putImageData(image, 0, 0);
+  return canvas;
 }
 
 // Each part (body, two fins) is filled, or, for Rim width < 100%, gets an
@@ -403,8 +511,7 @@ function columnExtents(xs: number[]) {
 // parts close up into solid fill. Fin rims are drawn over the body rim.
 function drawFish(
   context: CanvasRenderingContext2D,
-  headX: number,
-  headY: number,
+  { headX, texels }: Layout,
   parts: Polygon[],
   rimWidthPercent: number,
 ) {
@@ -414,7 +521,7 @@ function drawFish(
   for (const part of parts) {
     const path = new Path2D();
     for (const [x, y] of part) {
-      path.lineTo(headX + x * TEXELS, headY + y * TEXELS);
+      path.lineTo(headX + x * texels, TEXTURE_HEIGHT / 2 + y * texels);
     }
     path.closePath();
     if (rimWidthPercent >= 100) {
@@ -423,7 +530,7 @@ function drawFish(
     }
     context.save();
     context.clip(path);
-    context.lineWidth = 2 * TEXELS * (rimWidthPercent / 100);
+    context.lineWidth = 2 * texels * (rimWidthPercent / 100);
     context.stroke(path);
     context.restore();
   }

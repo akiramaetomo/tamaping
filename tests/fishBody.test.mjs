@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  KOI_FISH,
   FISH_HALF_SPAN_RADII,
   FISH_LENGTH_RADII,
   FISH_NOSE_RADII,
@@ -50,6 +51,28 @@ test('fish is a long body around the physics disc, with two fins and an unsplit 
     const reach = Math.max(...fin.map(([, y]) => side * y));
     assert.ok(reach > 1.5 && reach <= FISH_HALF_SPAN_RADII, `fin reach ${reach}`);
     assert.ok(Math.max(...fin.map(([x]) => x)) < 0, 'fins sit behind the disc centre');
+  }
+});
+
+test('the koi form has the proportions measured on the photos', () => {
+  const length = KOI_FISH.nose + KOI_FISH.tail;
+  const at = (share) => (2 * KOI_FISH.halfWidth(KOI_FISH.nose - share * length)) / length;
+  const shares = Array.from({ length: 101 }, (_, index) => index / 100);
+  const widest = shares.reduce((best, share) => (at(share) > at(best) ? share : best), 0);
+  assert.ok(widest > 0.3 && widest < 0.38, `widest at ${widest}`);
+  assert.ok(at(widest) > 0.19 && at(widest) < 0.25, `width ${at(widest)}`);
+  // Full for long after the widest part, and a thin blade of a tail.
+  assert.ok(at(0.56) > at(widest) * 0.75);
+  assert.ok(at(0.95) < 0.05);
+  assert.equal(at(0), 0);
+  assert.equal(at(1), 0);
+  const [body, upper, lower] = fishParts(STRAIGHT_FISH, KOI_FISH);
+  assert.ok(body.every((point) => point.every(Number.isFinite)));
+  for (const [fin, side] of [[upper, 1], [lower, -1]]) {
+    const reach = Math.max(...fin.map(([, y]) => side * y));
+    assert.ok(reach > 1.8 && reach <= KOI_FISH.halfSpan, `fin reach ${reach}`);
+    const middle = (KOI_FISH.nose + KOI_FISH.fin.root) / length;
+    assert.ok(middle > 0.21 && middle < 0.3, `fin root at ${middle}`);
   }
 });
 

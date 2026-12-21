@@ -7,6 +7,9 @@ import {
   type WallTurn,
 } from './ballWeave';
 import { swerveRateFromStrength, swerveVelocity } from './ballSwerve';
+import { DOT_WEAVE_MAX_COUNT, DotWeave } from './dotWeave';
+import { Crawlers, type CrawlerScene, type CrawlersSnapshot } from './crawlers';
+import { FACING_MIN_SPEED, Facing, keelVelocity } from './facing';
 import { motorWallStep, pressMassScale, wallFrictionBounce, wallPressDecel, wallPressSpin } from './wallFriction';
 import { BallHand, handModeFromSpinByHand, type HandScene, type HandSpinMode } from './ballHand';
 import { driveTime } from './spinTurn';
@@ -146,6 +149,8 @@ export type DotSnapshot = {
   // only while `readParticleAngles` is on, and is 0 otherwise.
   angle: number;
   visible: boolean;
+  // Where a dot faces (radians), only while `Keel` acts.
+  facing?: number;
   // Spin in rad/s (Rapier `angvel()`); the Ball only.
   spin?: number;
 };
@@ -159,6 +164,9 @@ export type WorldSnapshot = {
   // `Size`), so a skin is painted once for the largest dot.
   particleRadiusMax: number;
   collisionMode: CollisionMode;
+  // `Shape` `Crawler`: the bodies behind the heads (`crawlers.ts`); left out
+  // when the shape is another or the count is past `SOFT_MAX_COUNT`.
+  crawlers?: CrawlersSnapshot;
   // The grip ring round a held Ball (`Spin & Flick`, `Twist`): its radius,
   // and whether a second finger is turning the Ball.
   gripRing?: { radius: number; turning: boolean };
@@ -269,6 +277,11 @@ export class DotpingPhysicsWorld {
   // `Tilt` `Device`: the sensor's filtered gravity in screen axes, set by
   // the app each frame; null without a reading (`setDeviceGravity`).
   private deviceGravity: DeviceGravity | null = null;
+  // Where each dot faces, by ID; empty unless `Keel` acts.
+  private facings: (Facing | undefined)[] = [];
+  // The dots' `Weave`; null while it is off.
+  private dotWeave: DotWeave | null = null;
+  private readonly crawlers = new Crawlers();
   private weaveWallTurn: WallTurn | null = null;
   private weaveLastSpeed = 0;
   private pointerX = 0;
@@ -520,6 +533,7 @@ export class DotpingPhysicsWorld {
     random: () => number = Math.random,
   ) {
     this.wakeRestingDots();
+    this.facings = [];
     const radius = this.settings.controlBallRadius;
     const ball = startBallPosition(start, this.widthValue, this.heightValue, radius);
     // An absent Ball (`Touch`) keeps its place but must not drift while hidden.
@@ -560,6 +574,7 @@ export class DotpingPhysicsWorld {
       particle.setLinvel({ x: velocity.vx, y: velocity.vy }, true);
     }
     this.guardPhysicalEntry();
+    this.crawlers.restart(this.crawlerScene());
   }
 
   // Same jittered-grid scatter that a freshly built scene starts with.
@@ -667,6 +682,9 @@ export class DotpingPhysicsWorld {
     this.applyTilt(dt);
     this.applyBallWeave(dt);
     this.applyBallSwerve(dt);
+    // `Crawl` and `Resistance` around the dots' `Weave` (`crawlers.ts`).
+    this.crawlers.before(dt, this.crawlerScene(), () => this.applyParticleWeave(dt));
+    this.applyParticleKeel(dt);
 
     const startedAt = performance.now();
     const overlap = this.overlap;
@@ -707,6 +725,7 @@ export class DotpingPhysicsWorld {
     const endedAt = performance.now();
     this.containControlBall();
     this.containParticles();
+    this.crawlers.after(dt, this.crawlerScene());
     const impacts = this.collectImpacts(ballEnd !== null);
     if (ballEnd) {
       for (const hit of ballEnd.wallHits) {
@@ -1087,6 +1106,10 @@ export class DotpingPhysicsWorld {
         angle: angles ? body.rotation() : 0,
         visible: true,
       };
+      const facing = this.facings[this.ids[index]];
+      if (facing) {
+        particles[this.ids[index]].facing = facing.angle;
+      }
     }
     for (const dot of this.resting) {
       const host = particles[dot.host];
@@ -1106,6 +1129,7 @@ export class DotpingPhysicsWorld {
 
     const controlPosition = this.controlBall.translation();
     const controlVelocity = this.controlBall.linvel();
+    const crawlers = this.crawlers.snapshot(this.settings);
     return {
       width: this.widthValue,
       height: this.heightValue,
@@ -1123,6 +1147,7 @@ export class DotpingPhysicsWorld {
       },
       particleRadiusMax: this.radiusRange.max,
       collisionMode: this.settings.collisionMode,
+      ...(crawlers ? { crawlers } : {}),
       ...(gripRing ? { gripRing } : {}),
     };
   }
@@ -1137,6 +1162,10 @@ export class DotpingPhysicsWorld {
     this.ids = [];
     this.resting = [];
     this.held = [];
+    if (!preserved) {
+      this.facings = [];
+    }
+    this.dotWeave = null;
     this.restartStepCost();
     this.particleColliders = [];
     this.wallColliders = [];
@@ -1165,6 +1194,9 @@ export class DotpingPhysicsWorld {
     this.createControlBall(preserved?.control);
     this.createParticles(preserved?.particles, entry);
     this.syncControlBallPresence();
+    if (!preserved) {
+      this.crawlers.restart(this.crawlerScene());
+    }
     this.particleDiagnostics = this.measureParticles(0);
   }
 
@@ -1968,6 +2000,72 @@ export class DotpingPhysicsWorld {
       ),
       true,
     );
+  }
+
+  private crawlerScene(): CrawlerScene {
+    return {
+      settings: this.settings,
+      bodies: this.particles,
+      ids: this.ids,
+      radiusOf: (id) => this.radiusOf(id),
+      width: this.widthValue,
+      height: this.heightValue,
+    };
+  }
+
+  // The dots' `Weave`: they steer past each other and turn before the walls.
+  private applyParticleWeave(dt: number) {
+    const count = this.particles.length;
+    if (!this.settings.particleWeave || this.settings.particleCount > DOT_WEAVE_MAX_COUNT) {
+      this.dotWeave = null;
+      return;
+    }
+    const x = new Float64Array(count);
+    const y = new Float64Array(count);
+    const vx = new Float64Array(count);
+    const vy = new Float64Array(count);
+    const radius = new Float64Array(count);
+    for (let index = 0; index < count; index += 1) {
+      const position = this.particles[index].translation();
+      const velocity = this.particles[index].linvel();
+      x[index] = position.x;
+      y[index] = position.y;
+      vx[index] = velocity.x;
+      vy[index] = velocity.y;
+      radius[index] = this.radiusOf(this.ids[index]);
+    }
+    const rate = (this.settings.particleWeaveTurn * Math.PI) / 180;
+    this.dotWeave ??= new DotWeave();
+    this.dotWeave.steer(
+      count, x, y, vx, vy, radius, this.widthValue, this.heightValue, rate, this.settings.particleWeaveSight, dt,
+    );
+    for (let index = 0; index < count; index += 1) {
+      this.particles[index].setLinvel({ x: vx[index], y: vy[index] }, true);
+    }
+  }
+
+  // `Keel`: each dot's path bends toward where it faces (see `facing.ts`).
+  // A force on one body alone; nothing is pushed back.
+  private applyParticleKeel(dt: number) {
+    const { particleKeel: keel, particleTurnTime: turnTime } = this.settings;
+    if (!(keel > 0) || !(turnTime > 0)) {
+      this.facings = [];
+      return;
+    }
+    for (let index = 0; index < this.particles.length; index += 1) {
+      const particle = this.particles[index];
+      const velocity = particle.linvel();
+      if (!(Math.hypot(velocity.x, velocity.y) >= FACING_MIN_SPEED)) {
+        continue;
+      }
+      const id = this.ids[index];
+      const heading = Math.atan2(velocity.y, velocity.x);
+      const facing = this.facings[id] ??= new Facing(heading);
+      const next = keelVelocity(velocity, facing.update(heading, turnTime, dt), keel, dt);
+      if (next !== velocity) {
+        particle.setLinvel(next, true);
+      }
+    }
   }
 
   // `ballWalked`: the Ball's wall hits come from the walk (`?bc=impact`).

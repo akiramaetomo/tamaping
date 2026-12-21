@@ -8,7 +8,7 @@ import {
 } from '../../sim/settings';
 import type { ControlDefinition, ControlRegistry } from '../controlRegistry';
 import { createSettingsSection, createSettingsSubgroup } from '../controls';
-import { rangeSetting, selectSetting, type RangeSettingSpec } from '../settingControls';
+import { rangeSetting, selectSetting, toggleSetting, type RangeSettingSpec } from '../settingControls';
 import {
   AUDIO_UI_MAX,
   DAMPING_UI_MAX,
@@ -25,13 +25,16 @@ import {
   sliderFromDamping,
   sliderFromParticleWeight,
 } from '../settingScales';
+import { DOT_WEAVE_MAX_COUNT } from '../../sim/dotWeave';
 import { formatSizeSpread } from '../../sim/sizeSpread';
 import type { CardContext } from './cardContext';
 import { formatPercent, shapeEffectControls } from './shapeEffects';
+import { crawlerRows } from './crawlerRows';
+import { fishSkinRows } from './fishSkinRows';
 import { skinRows } from './skinRows';
 
 // The Particles card rows: Count, Size, Size spread, Weight, Color, Skin, Shape and effects, and
-// `Details` (Motion, Color, and the shape and effect details).
+// `Details` (Motion, Weave, Color, and the shape and effect details).
 // The dots' `Spin damping` is on the Spin card (`spinCard.ts`).
 // `decorateSize` lets the app show the particle load next to every copy of
 // the Size value.
@@ -103,6 +106,54 @@ export function buildParticlesCard(
     format: () => formatDamping(ctx.settings().particleLinearDamping),
     onInput: (value) => ctx.update({ particleLinearDamping: dampingFromSlider(value) }),
   }));
+  // `Weave`: the dots avoid each other and the walls (`dotWeave.ts`).
+  const weaveFits = () => ctx.settings().particleCount <= DOT_WEAVE_MAX_COUNT;
+  const weaveActs = () => ctx.settings().particleWeave && weaveFits();
+  const particleWeave = el(toggleSetting({
+    id: 'particles.weave',
+    card: 'particles',
+    label: 'Weave',
+    panelLabel: 'Particle weave',
+    read: () => ctx.settings().particleWeave,
+    onChange: (checked) => ctx.update({ particleWeave: checked }),
+    enabled: weaveFits,
+    note: () => (weaveFits() ? null : `Count up to ${DOT_WEAVE_MAX_COUNT}`),
+  }));
+  const particleWeaveAgility = el(rangeSetting({
+    id: 'particles.weave-agility',
+    card: 'particles',
+    label: 'Agility',
+    panelLabel: 'Particle weave agility',
+    min: SETTING_RANGES.particleWeaveTurn[0],
+    max: SETTING_RANGES.particleWeaveTurn[1],
+    step: 10,
+    slider: () => ctx.settings().particleWeaveTurn,
+    format: () => `${Math.round(ctx.settings().particleWeaveTurn)}°/s`,
+    onInput: (value) => ctx.update({ particleWeaveTurn: value }),
+    enabled: weaveActs,
+  }));
+  const particleWeaveSight = el(rangeSetting({
+    id: 'particles.weave-sight',
+    card: 'particles',
+    label: 'Sight',
+    panelLabel: 'Particle weave sight',
+    min: SETTING_RANGES.particleWeaveSight[0],
+    max: SETTING_RANGES.particleWeaveSight[1],
+    step: 0.1,
+    slider: () => ctx.settings().particleWeaveSight,
+    format: () => `${ctx.settings().particleWeaveSight.toFixed(1)} s`,
+    onInput: (value) => ctx.update({ particleWeaveSight: value }),
+    enabled: weaveActs,
+  }));
+  // Koi keep their own colours, so the dots' colour and speed glow then show
+  // in the trail, the rays and the afterglow only.
+  // Crawlers keep their skins' colours and show no effects.
+  const dotColorSeen = () => {
+    const { particleShape, particleFishSkin, particleFxRays, particleFxTrail, particleFxAfterglow } = ctx.settings();
+    if (particleShape === 'crawler') return false;
+    return particleShape !== 'fish' || particleFishSkin === 'off'
+      || particleFxRays || particleFxTrail || particleFxAfterglow;
+  };
   const particleColor = el(selectSetting<ParticlePalette>({
     id: 'particles.color',
     card: 'particles',
@@ -121,10 +172,13 @@ export function buildParticlesCard(
     ],
     read: () => ctx.settings().particlePalette,
     onChange: (value) => ctx.update({ particlePalette: value as ParticlePalette }, false),
+    enabled: dotColorSeen,
   }));
   // `Skin`, its colours and `Gloss` (shared with the Ball card), made after
   // `Color` as they sit on the card; `Rim %` reads whether a skin is drawn.
   const skin = skinRows(ctx, 'particles', PARTICLE_SKIN_CHOICES);
+  const fishSkin = fishSkinRows(ctx, skin.rows);
+  const crawler = crawlerRows(ctx);
   const particleRimWidth = el(rangeSetting({
     id: 'particles.rim',
     card: 'particles',
@@ -136,8 +190,9 @@ export function buildParticlesCard(
     slider: () => ctx.settings().particleRimWidth,
     format: () => `${ctx.settings().particleRimWidth}%`,
     onInput: (value) => ctx.update({ particleRimWidth: value }, false),
-    // A drawn skin has its own glass rim, so the slider has no effect then.
-    enabled: () => !skin.skinDrawn(),
+    // A drawn skin has its own glass rim and koi have none, so the slider has
+    // no effect then.
+    enabled: () => !skin.skinDrawn() && !fishSkin.koiDrawn() && !crawler.crawler(),
   }));
   const particleGlow = el(selectSetting<ParticleGlowMode>({
     id: 'particles.glow',
@@ -155,6 +210,7 @@ export function buildParticlesCard(
     ],
     read: () => ctx.settings().particleGlowMode,
     onChange: (value) => ctx.update({ particleGlowMode: value as ParticleGlowMode }, false),
+    enabled: dotColorSeen,
   }));
   const particleBrightness = el(rangeSetting({
     id: 'particles.bright',
@@ -169,6 +225,7 @@ export function buildParticlesCard(
     onInput: (value) => ctx.update({
       particleBrightnessResponse: brightnessResponseFromSlider(value),
     }, false),
+    enabled: dotColorSeen,
   }));
   const particleVivid = el(rangeSetting({
     id: 'particles.vivid',
@@ -181,6 +238,7 @@ export function buildParticlesCard(
     slider: () => ctx.settings().particleGlowVividness,
     format: () => formatVividness(ctx.settings().particleGlowVividness),
     onInput: (value) => ctx.update({ particleGlowVividness: value }, false),
+    enabled: dotColorSeen,
   }));
   // The glass of a marble skin alone; `Opacity` above it is the whole dot.
   const particleGlass = el(rangeSetting({
@@ -198,17 +256,24 @@ export function buildParticlesCard(
   }));
   const shapeEffects = shapeEffectControls(ctx, controls, 'particles');
 
+  // `Shape` first and the skin of that shape under it (the user, 2026-12-20:
+  // the shape decides what the rest means).
   return [
+    shapeEffects.shape,
+    ...skin.rows,
+    fishSkin.line,
+    crawler.line,
     particleCount,
     particleSize,
     particleSizeSpread,
     particleWeight,
     particleColor,
-    ...skin.rows,
-    shapeEffects.shape,
     shapeEffects.effects,
     createSettingsSection('particles.details', 'Details', [
-      createSettingsSubgroup('Motion', [particleDamping]),
+      crawler.details,
+      createSettingsSubgroup('Motion', [particleDamping, crawler.resistance]),
+      createSettingsSubgroup(particleWeave, [particleWeaveAgility, particleWeaveSight], true),
+      createSettingsSubgroup(crawler.crawl, [crawler.wander, crawler.turns, crawler.sway, crawler.pulse], true),
       createSettingsSubgroup('Color', [
         particleRimWidth,
         particleGlow,

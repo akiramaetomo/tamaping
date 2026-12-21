@@ -1,4 +1,5 @@
 import { GRAVITY_CORE_RADIUS_DEFAULT } from './gravityCore';
+import { DEFAULT_KOI } from './koi';
 import { volumeFromDb } from './voiceVolume';
 
 export type CollisionMode = 'independence-overlapping' | 'collision-physical';
@@ -99,10 +100,42 @@ export function skinHasClearGlass(skin: BallSkinChoice | ParticleSkinChoice) {
 export function skinHasGloss(skin: BallSkinChoice | ParticleSkinChoice) {
   return skin !== 'pebble' && skin !== 'fur';
 }
+// The fish dots' own `Skin`: the plain fish, or koi (`koi.ts`). The marble
+// skins above belong to the `Circle`.
+export type FishSkin = 'off' | 'koi';
+export const FISH_SKINS: readonly FishSkin[] = ['off', 'koi'];
 // Drawn body shape. Physics stays circular. `fish` is a fish seen from
 // above with a fixed tail; `sparkle` is the Rays X as a fixed body.
 export type BodyShape = 'circle' | 'star' | 'fish' | 'sparkle';
 export const BODY_SHAPES: readonly BodyShape[] = ['circle', 'star', 'fish', 'sparkle'];
+// The dots' `Shape` adds `crawler`: a long soft body drawn along the head's
+// path (spec `Proposed: the soft creatures in the app`). The Ball has no
+// body behind it, so it keeps `BodyShape`.
+export type ParticleShape = BodyShape | 'crawler';
+export const PARTICLE_SHAPES: readonly ParticleShape[] = [...BODY_SHAPES, 'crawler'];
+// Under `Crawler`: `Build` (length and width), `Skin`, the snake's
+// `Pattern`. Look only.
+export type CrawlerBuild = 'stout' | 'slender' | 'long' | 'thin';
+export const CRAWLER_BUILDS: readonly CrawlerBuild[] = ['stout', 'slender', 'long', 'thin'];
+export type CrawlerSkin = 'larva' | 'parasite' | 'snake' | 'caterpillar';
+export const CRAWLER_SKINS: readonly CrawlerSkin[] = ['larva', 'parasite', 'snake', 'caterpillar'];
+export type CrawlerPattern = 'plain' | 'stripes' | 'blotches';
+export const CRAWLER_PATTERNS: readonly CrawlerPattern[] = ['plain', 'stripes', 'blotches'];
+// `Crawl` `Wander`: the heading's wander at full size or a fifth.
+export type CrawlWander = 'normal' | 'low';
+export const CRAWL_WANDERS: readonly CrawlWander[] = ['normal', 'low'];
+// `Crawl` `Sway`: the heading's swing from side to side (`softCrowd.ts`,
+// `SWAY_ANGLE`): `gentle` half the snake's, `snake`, `deep` (`SWAY_DEEP`).
+export type CrawlSway = 'off' | 'gentle' | 'snake' | 'deep';
+export const CRAWL_SWAYS: readonly CrawlSway[] = ['off', 'gentle', 'snake', 'deep'];
+// `Crawler` `Body wave`: the body laid across a gently curving path in a
+// wave that stands on the ground: one long wave, two, two with tighter
+// bends (spec `Step 2 proposed: the snake's rows`).
+export type CrawlerWave = 'off' | 'one' | 'two' | 'twoDeep';
+export const CRAWLER_WAVES: readonly CrawlerWave[] = ['off', 'one', 'two', 'twoDeep'];
+// `Resistance`: where overlapping dots resist each other.
+export type DotResistance = 'off' | 'head' | 'body';
+export const DOT_RESISTANCES: readonly DotResistance[] = ['off', 'head', 'body'];
 // Shape `Turn`: `off` keeps the shape upright, `motion` faces the direction
 // of travel (Star, Fish, Sparkle), `spin` turns with the body's physical
 // angle (every shape; the circle shows a spoke).
@@ -144,6 +177,11 @@ export const SETTING_RANGES = {
   particleSizeSpread: [0, 1],
   particleRimWidth: [5, 100],
   particleSkinGlass: [0, 1],
+  particleTurnTime: [0, 3],
+  particleKeel: [0, 10],
+  particleWeaveTurn: [30, 600],
+  particleWeaveSight: [0.2, 2],
+  particleCrawl: [0, 200],
   particleMass: [0.01, 100],
   particleBrightnessResponse: [0, 100],
   particleGlowVividness: [0, 2],
@@ -246,10 +284,44 @@ export type DotpingSettings = {
   controlBallRimEnabled: boolean;
   // Shapes and motion effects, stored in presets. One shape per card; the
   // effects are drawn over it.
-  particleShape: BodyShape;
+  particleShape: ParticleShape;
+  // Under `Shape` `Crawler` (look only), in presets.
+  particleCrawlerBuild: CrawlerBuild;
+  particleCrawlerSkin: CrawlerSkin;
+  particleCrawlerPattern: CrawlerPattern;
+  // `Squirm`: whether the body's wave of shortening shows.
+  particleCrawlerSquirm: boolean;
+  // `Body wave`: the body's standing wave (not on `Stout`). In presets.
+  particleCrawlerWave: CrawlerWave;
+  // `Crawl` (px/s): each dot's own speed along its own heading; a knock
+  // fades back in about 0.5 s (`sim/softCrowd.ts`). 0: none. With it,
+  // `Wander` and `Sharp turns`. Up to `SOFT_MAX_COUNT` dots. In presets.
+  particleCrawl: number;
+  particleCrawlWander: CrawlWander;
+  particleCrawlTurns: boolean;
+  // `Sway` (not while `Body wave` acts) and `Pulse` (the push in beats,
+  // once per squirm wave). In presets.
+  particleCrawlSway: CrawlSway;
+  particleCrawlPulse: boolean;
+  // `Resistance`: overlapping dots resist each other (3 /s at full overlap)
+  // at the head or along the whole drawn body; `Independent overlap` only.
+  // In presets.
+  particleResistance: DotResistance;
   ballShape: BodyShape;
   // See ShapeTurn. Older presets stored a boolean (true = motion).
   particleShapeTurn: ShapeTurn;
+  // `Turn time`: about how many seconds a half turn takes a dot's shape with
+  // `Turn` `Motion` (`sim/facing.ts`). 0: at once. A look only. In presets.
+  particleTurnTime: number;
+  // `Keel` (1/s): how fast a dot's path bends toward where it faces
+  // (`keelVelocity`). 0: not at all. Needs a `Turn time`. In presets.
+  particleKeel: number;
+  // `Weave` for the dots (`sim/dotWeave.ts`): they avoid each other and the
+  // walls; `Agility`, the sharpest turn (degrees a second); `Sight`, how far
+  // ahead they look (s). Acts up to `DOT_WEAVE_MAX_COUNT` dots. In presets.
+  particleWeave: boolean;
+  particleWeaveTurn: number;
+  particleWeaveSight: number;
   ballShapeTurn: ShapeTurn;
   // Sparkle spike curvature, -1 to 1, like the Rays curve.
   particleShapeCurve: number;
@@ -386,6 +458,10 @@ export type DotpingSettings = {
   // `Glass`: the density of a marble's glass alone, 0 clear to 1 opaque; the
   // core, ribbons or eye and the highlight keep theirs (`skinHasClearGlass`).
   particleSkinGlass: number;
+  // The Particles card's `Skin` while `Shape` is `Fish`, and the coats ticked
+  // under `Koi`, as `koi.ts` stores them. In presets.
+  particleFishSkin: FishSkin;
+  particleKoi: string;
   // Canvas multisampling (4x MSAA). Off by default since 2026-11-27: on an
   // iPad it cost more than any effect, and sprites have their own soft
   // edges; only vector shapes (the Ball, its trail, the table frame) lose
@@ -468,8 +544,24 @@ export const DEFAULT_SETTINGS: DotpingSettings = {
   controlBallPalette: 'blue',
   controlBallRimEnabled: true,
   particleShape: 'circle',
+  particleCrawlerBuild: 'slender',
+  particleCrawlerSkin: 'larva',
+  particleCrawlerPattern: 'plain',
+  particleCrawlerSquirm: true,
+  particleCrawlerWave: 'off',
+  particleCrawl: 0,
+  particleCrawlWander: 'normal',
+  particleCrawlTurns: true,
+  particleCrawlSway: 'off',
+  particleCrawlPulse: false,
+  particleResistance: 'off',
   ballShape: 'circle',
   particleShapeTurn: 'motion',
+  particleTurnTime: 0,
+  particleKeel: 0,
+  particleWeave: false,
+  particleWeaveTurn: 300,
+  particleWeaveSight: 1,
   ballShapeTurn: 'motion',
   particleShapeCurve: -0.75,
   ballShapeCurve: -0.75,
@@ -529,6 +621,8 @@ export const DEFAULT_SETTINGS: DotpingSettings = {
   particleSkinColor: 'tint',
   particleSkinGloss: 'on',
   particleSkinGlass: 0.3,
+  particleFishSkin: 'off',
+  particleKoi: DEFAULT_KOI,
   canvasAntialias: false,
   soundEnabled: true,
   audioBallWaveform: 'triangle',

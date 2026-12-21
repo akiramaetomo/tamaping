@@ -2029,7 +2029,9 @@ const SPIN_CARD_PROBE = `(() => {
     pin: Boolean(spin?.querySelector('.hud__group-title-action')),
     groups: subgroups('.hud__group--spin .hud__subgroup'),
     ballMotion: subgroups('[data-section="ball.details"] .hud__subgroup')[0]?.rows ?? [],
-    particleMotion: subgroups('[data-section="particles.details"] .hud__subgroup')[0]?.rows ?? [],
+    // The Crawler group (shown only for Crawler) comes before Motion.
+    particleMotion: subgroups('[data-section="particles.details"] .hud__subgroup')
+      .find((group) => group.title === 'Motion')?.rows ?? [],
     particleMain: [...document.querySelector('.hud__group--particles').children]
       .map((child) => child.classList.contains('hud__skin-main') ? child.firstElementChild : child)
       .filter((child) => child.classList.contains('hud__control'))
@@ -2117,12 +2119,15 @@ async function runSpinCard(page, url) {
         && rows === 'Ball: Spin by hand + Motor, Motor speed, Torque, Spin damping, Swerve, Strength | Dots: Spin damping'
         && probe.scrollWidth <= viewport.width,
       JSON.stringify({ rows, title: probe.title, pin: probe.pin, scrollWidth: probe.scrollWidth }));
+    // The dots' `Resistance` (2026-12-20) sits by their `Damping`; a note
+    // such as `· overlap only` may follow its name.
     check(`${label}: Ball and Particles Motion keep only their own rows`,
       probe.ballMotion.join() === 'Ball mode,Damping'
-        && probe.particleMotion.join() === 'Damping',
+        && probe.particleMotion.map((name) => name.split(' · ')[0]).join() === 'Damping,Resistance',
       JSON.stringify({ ball: probe.ballMotion, particles: probe.particleMotion }));
-    check(`${label}: Particles main rows are Count, Size, Size spread, Weight, Color, Skin, Shape`,
-      probe.particleMain.join() === 'Count,Size,Size spread,Weight,Color,Skin,Shape', probe.particleMain.join());
+    // `Shape` first and its skin under it (the user, 2026-12-20).
+    check(`${label}: Particles main rows are Shape, Skin, Count, Size, Size spread, Weight, Color`,
+      probe.particleMain.join() === 'Shape,Skin,Count,Size,Size spread,Weight,Color', probe.particleMain.join());
     // `Size spread` (2026-12-11): the value text on one line over the whole
     // slider (measured against the column), `×2.00` at the end, and the
     // overlay names the spread.
@@ -2485,7 +2490,295 @@ async function checkParticleSkinRows(page, label) {
   const back = await probe();
   check(`${label}: Particles Skin back to Plain removes the marble`,
     back.overlay === '' && back.gloss.checked === true && back.color.value === 'tint', JSON.stringify(back));
+  await checkFishSkinRows(page, label, set);
+  await checkCrawlerRows(page, label, set);
   await page.evaluate(`document.querySelector('.hud__tab[data-tab="spin"]').click()`);
+}
+
+// `Shape` `Crawler` (spec `Proposed: the soft creatures in the app`): its
+// own rows in place of the marble skin rows, every row on one line, the
+// overlay names it; `Crawl` in `Details` shows its rows only while on.
+const CRAWLER_PROBE = `(() => {
+  const card = document.querySelector('.hud__group--particles');
+  const shown = (element) => Boolean(element) && element.getClientRects().length > 0;
+  const line = card.querySelector(':scope > .hud__crawler');
+  const body = card.querySelector('.hud__crawler--details');
+  const rows = [line, body].filter(Boolean).flatMap((block) => [...block.querySelectorAll('.hud__control, .hud__toggle')]);
+  // The card's order: Shape first, its skin under it, Count after them.
+  const order = [...card.children].map((child) => child.classList.contains('hud__crawler') ? 'crawler'
+    : (child.querySelector('span')?.textContent ?? '').trim()).filter(Boolean);
+  const nameOf = (row) => (row.querySelector('span')?.textContent ?? row.textContent).trim();
+  const details = card.querySelector('[data-section="particles.details"]');
+  if (details && 'open' in details) details.open = true;
+  const crawlRow = [...card.querySelectorAll('.hud__subgroup-title')].find((item) => /^Crawl(?!er)/.test(item.textContent));
+  const group = crawlRow?.closest('.hud__subgroup');
+  const value = crawlRow?.querySelector('.hud__value');
+  const turn = [...card.querySelectorAll('.hud__control')].find((item) => item.querySelector('span')?.textContent === 'Turn');
+  const named = (name) => [...card.querySelectorAll('.hud__control')]
+    .find((item) => (item.querySelector('span')?.textContent ?? '').startsWith(name));
+  const help = body?.querySelector('.hud__help-link');
+  return {
+    line: shown(line),
+    body: shown(body),
+    // After the card's title: Shape first, the crawler rows before Count.
+    shapeFirst: order[1] === 'Shape' && order.indexOf('crawler') > 1 && order.indexOf('crawler') < order.indexOf('Count'),
+    helpSize: help ? parseFloat(getComputedStyle(help).fontSize) : null,
+    helpText: help?.textContent ?? null,
+    bodyFirst: body ? body.parentElement.firstElementChild === body : null,
+    help: shown(help) ? help.getAttribute('href') : null,
+    bodyWave: shown(named('Body wave')),
+    // One row: the swing, and under \`Body\` the wave count or \`n/a\` beside it.
+    sway: named('Sway') && (() => {
+      const row = named('Sway');
+      const [main, count] = row.querySelectorAll('select');
+      const box = row.getBoundingClientRect();
+      const inside = (element) => { const r = element.getBoundingClientRect(); return r.left >= box.left - 1 && r.right <= box.right + 1; };
+      return {
+        label: row.querySelector('span').textContent,
+        value: main.value,
+        disabled: main.disabled,
+        shown: shown(row),
+        count: shown(count) ? count.value : null,
+        na: shown(row.querySelector('.hud__sway-na')),
+        // Side by side, not on top of each other (a wide-screen rule once put both in one cell).
+        oneLine: box.height < 48 && inside(main) && (!shown(count) || (inside(count)
+          && main.getBoundingClientRect().right <= count.getBoundingClientRect().left + 1)),
+        width: Math.round(main.getBoundingClientRect().width),
+      };
+    })(),
+    marbles: shown(card.querySelector(':scope > .hud__skin-main')),
+    rows: rows.filter(shown).map(nameOf).join(),
+    heights: rows.filter(shown).map((row) => Math.round(row.getBoundingClientRect().height)).join(),
+    oneLine: rows.filter(shown).every((row) => row.getBoundingClientRect().height < 48),
+    skins: [...(line?.querySelectorAll('option') ?? [])].map((o) => o.textContent).join(),
+    crawl: value?.textContent,
+    crawlOneLine: Boolean(value) && value.scrollWidth <= value.clientWidth + 1 && value.getBoundingClientRect().height < 30,
+    crawlRows: group ? [...group.querySelectorAll('.hud__control, .hud__toggle')]
+      .filter((row) => shown(row) && !row.closest('.hud__subgroup-title')).map(nameOf).join() : null,
+    turnDisabled: turn?.querySelector('select')?.disabled ?? null,
+    scrollWidth: document.documentElement.scrollWidth - innerWidth,
+    overlay: (document.querySelector('.debug')?.textContent ?? '')
+      .split('\\n').filter((text) => text.startsWith('dots ')).join(),
+  };
+})()`;
+
+async function checkCrawlerRows(page, label, set) {
+  const card = '.hud__group--particles';
+  const probe = async () => {
+    await sleep(600);
+    return page.evaluate(CRAWLER_PROBE);
+  };
+  const crawl = (value) => page.evaluate(`(() => {
+    const input = [...document.querySelectorAll('${card} .hud__subgroup-title')]
+      .find((item) => /^Crawl(?!er)/.test(item.textContent)).querySelector('input');
+    input.value = '${value}';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const count = await page.evaluate(`[...document.querySelectorAll('${card} > .hud__control--select')]
+    .find((row) => row.querySelector('span')?.textContent === 'Count').querySelector('select').value`);
+  await set('Count', '30');
+  const before = await probe();
+  await set('Shape', 'crawler');
+  const crawler = await probe();
+  await crawl(20);
+  const crawling = await probe();
+  const pick = (name, value) => page.evaluate(`(() => {
+    const row = [...document.querySelectorAll('${card} .hud__control')]
+      .find((item) => (item.querySelector('span')?.textContent ?? '').startsWith('${name}'));
+    const select = row.querySelector('select');
+    select.value = '${value}';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await pick('Sway', 'body');
+  const waved = await probe();
+  await page.evaluate(`(() => {
+    const select = document.querySelector('${card} select[aria-label="Sway waves"]');
+    select.value = 'twoDeep';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const twoDeep = await probe();
+  await pick('Build', 'stout');
+  const stout = await probe();
+  await pick('Build', 'slender');
+  await crawl(0);
+  const still = await probe();
+  await pick('Sway', 'snake');
+  const stillSwing = await probe();
+  await pick('Sway', 'body');
+  const back = await probe();
+  await pick('Sway', 'off');
+  const helpStatus = await page.evaluate(`fetch(${JSON.stringify(crawler.help ?? 'missing')}).then((r) => r.status + ':' + r.headers.get('content-type'), () => 'error')`);
+  await crawl(0);
+  await set('Shape', 'circle');
+  await set('Count', count);
+  const after = await probe();
+  check(`${label}: Shape heads the card; Crawler has Skin and Pattern under it and Build, Squirm first in Details under a large Crawler help link; rows on one line; the overlay names it; Turn is greyed`,
+    !before.line && !before.body && before.marbles && crawler.line && crawler.body && !crawler.marbles
+      && crawler.rows === 'Skin,Pattern · snake only,Build,Squirm' && crawler.oneLine && crawler.bodyWave === false
+      && crawler.shapeFirst && crawler.bodyFirst
+      && crawler.helpText === 'Crawler help' && crawler.helpSize >= 14
+      && crawler.skins === 'Larva,Parasite,Snake,Caterpillar,Plain,Stripes,Blotches'
+      && crawler.turnDisabled === true && crawler.overlay.includes('crawler=slender:larva') && crawler.scrollWidth <= 0
+      && !after.line && !after.body && after.marbles,
+    JSON.stringify({ before, crawler, after }));
+  check(`${label}: Crawl reads Off, then 20 px/s on one line, and shows Wander and Sharp turns only while on (Sway always)`,
+    crawler.crawl === 'Off' && crawler.crawlRows === 'Sway' && crawling.crawl === '20 px/s' && crawling.crawlOneLine
+      && crawling.crawlRows === 'Wander,Sharp turns,Sway,Pulse' && crawling.overlay.includes('crawl=20px/s,normal,turns=on,sway=off'),
+    JSON.stringify({ crawler, crawling }));
+  check(`${label}: one Sway row: Body shows the wave count beside it, n/a on Stout, the still wave with Crawl 0, no crawl for a swing; on one line; the overlay names it`,
+    crawling.sway?.shown && crawling.sway.value === 'off' && crawling.sway.count === null && !crawling.sway.na
+      && waved.sway?.value === 'body' && waved.sway.count === 'one' && !waved.sway.na && waved.sway.label === 'Sway'
+      && waved.overlay.includes(':wave=one') && waved.overlay.includes('sway=body')
+      && twoDeep.sway?.count === 'twoDeep' && twoDeep.overlay.includes(':wave=twoDeep')
+      && stout.sway?.count === null && stout.sway.na && stout.sway.disabled === false
+      && stout.overlay.includes('sway=body') && !stout.overlay.includes(':wave=')
+      && still.sway?.shown && still.sway.count === 'twoDeep' && still.overlay.includes(':wave=twoDeep') && still.crawlRows === 'Sway'
+      && stillSwing.sway?.label === 'Sway · no crawl' && stillSwing.sway.count === null && !stillSwing.overlay.includes(':wave=')
+      && back.sway?.count === 'twoDeep' && back.sway.label === 'Sway'
+      && [crawling, waved, twoDeep, stout, still, stillSwing].every((probe) => probe.sway.oneLine && probe.scrollWidth <= 0),
+    JSON.stringify({ crawling: crawling.sway, waved: waved.sway, twoDeep: twoDeep.sway, stout: stout.sway, still: still.sway, stillSwing: stillSwing.sway, back: back.sway, overlays: [waved, stout, still].map((p) => p.overlay) }));
+  check(`${label}: the Crawler row links to the help page, which loads`,
+    crawler.help === 'crawler-help.html' && helpStatus.startsWith('200:text/html'),
+    JSON.stringify({ help: crawler.help, helpStatus }));
+}
+
+// `Skin` while `Shape` is `Fish`: `Plain` or `Koi`, with the list of coats
+// under `Koi` (spec `Koi skins for the Fish`, `Choosing the coats`).
+const FISH_SKIN_PROBE = `(() => {
+  const card = document.querySelector('.hud__group--particles');
+  const shown = (element) => Boolean(element) && element.getClientRects().length > 0;
+  const list = card.querySelector('.koi-picker');
+  const color = [...card.querySelectorAll(':scope > .hud__control--select')]
+    .find((row) => row.querySelector('span')?.textContent === 'Color');
+  return {
+    marbles: shown(card.querySelector(':scope > .hud__skin-main')),
+    fish: shown(card.querySelector('.hud__fish-skin select')),
+    options: [...card.querySelectorAll('.hud__fish-skin option')].map((o) => o.textContent).join(),
+    list: shown(list),
+    ticked: [...list.querySelectorAll('label')].filter((item) => item.querySelector('input').checked)
+      .map((item) => item.textContent).join(),
+    locked: list.querySelectorAll('input:disabled').length,
+    markerOver: (() => {
+      const marker = list.querySelector('.hud__pick')?.getBoundingClientRect();
+      return Boolean(marker) && [...list.querySelectorAll('input')].some((box) => {
+        const tick = box.getBoundingClientRect();
+        return tick.width > 0 && tick.left < marker.right && tick.top < marker.bottom && tick.bottom > marker.top;
+      });
+    })(),
+    cut: [...list.querySelectorAll('label')].filter((item) => item.scrollWidth > item.clientWidth).length,
+    // Greyed right while nothing but the koi shows: no Rays, Trail or Afterglow.
+    colorRight: color.querySelector('select').disabled === (shown(list) && ![...card.querySelectorAll('.hud__toggle')]
+      .some((row) => ['Rays', 'Tail', 'Trail', 'Afterglow'].includes(row.textContent.trim()) && row.querySelector('input').checked)),
+    ...Object.fromEntries([['turnTime', 'Turn time'], ['keel', 'Keel']].map(([key, name]) => [key, (() => {
+      const details = card.querySelector('[data-section="particles.details"]');
+      if (details && 'open' in details) details.open = true;
+      const row = [...card.querySelectorAll('.hud__control')].find((item) => item.textContent.startsWith(name));
+      const value = row?.querySelector('.hud__value');
+      return row && { disabled: row.querySelector('input').disabled, text: value.textContent,
+        oneLine: value.scrollWidth <= value.clientWidth + 1 && value.getBoundingClientRect().height < 30 };
+    })()])),
+    scrollWidth: document.documentElement.scrollWidth - innerWidth,
+    overlay: (document.querySelector('.debug')?.textContent ?? '')
+      .split('\\n').filter((line) => line.startsWith('fish_skin=')).join(),
+  };
+})()`;
+
+async function checkFishSkinRows(page, label, set) {
+  const card = '.hud__group--particles';
+  const probe = async () => {
+    await sleep(600);
+    return page.evaluate(FISH_SKIN_PROBE);
+  };
+  const shape = await page.evaluate(`[...document.querySelectorAll('${card} > .hud__control--select')]
+    .find((row) => row.querySelector('span')?.textContent === 'Shape').querySelector('select').value`);
+  const fishSkin = (value) => page.evaluate(`(() => {
+    const select = document.querySelector('${card} .hud__fish-skin select');
+    select.value = '${value}';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const tick = (name) => page.evaluate(`[...document.querySelectorAll('${card} .koi-picker label')]
+    .find((item) => item.textContent === '${name}').querySelector('input').click()`);
+  const before = await probe();
+  await set('Shape', 'fish');
+  const plain = await probe();
+  await fishSkin('koi');
+  const koi = await probe();
+  for (const name of ['Wild carp', 'Kohaku', 'Showa', 'Gold']) {
+    await tick(name);
+  }
+  const wild = await probe();
+  check(`${label}: Fish has its own Skin, Plain by default; Koi opens the list and draws the ticked coats`,
+    before.marbles && !before.fish && !before.list
+      && !plain.marbles && plain.fish && plain.options === 'Plain,Koi' && !plain.list && plain.overlay === '' && plain.colorRight
+      && koi.list && koi.ticked === 'Kohaku,Showa,Gold' && koi.locked === 0 && koi.colorRight
+      && koi.overlay.startsWith('fish_skin=koi:kohaku,showa,ogon ')
+      && wild.ticked === 'Wild carp' && wild.locked === 1 && wild.overlay.startsWith('fish_skin=koi:wild '),
+    JSON.stringify({ before, plain, koi, wild }));
+  check(`${label}: the koi list's names are whole, its pick marker is clear of the check boxes and the page does not scroll sideways`,
+    koi.cut === 0 && !koi.markerOver && koi.scrollWidth <= 0, JSON.stringify(koi));
+  check(`${label}: Turn time is 0.00 s, live on the Fish and greyed on the Circle, its value on one line`,
+    plain.turnTime?.text === '0.00 s' && !plain.turnTime.disabled && plain.turnTime.oneLine && before.turnTime?.disabled === true,
+    JSON.stringify({ shape, before: before.turnTime, plain: plain.turnTime }));
+  const slide = (name, value) => page.evaluate(`(() => {
+    const input = [...document.querySelectorAll('${card} .hud__control')]
+      .find((item) => item.textContent.startsWith('${name}')).querySelector('input');
+    input.value = '${value}';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await slide('Turn time', 1);
+  await slide('Keel', 10);
+  const keel = (await probe()).keel;
+  await slide('Keel', 0);
+  await slide('Turn time', 0);
+  check(`${label}: Keel is greyed without a Turn time and reads 10.0 /s on one line with it`,
+    plain.keel?.disabled === true && plain.keel.text === '0.0 /s' && keel.text === '10.0 /s' && !keel.disabled && keel.oneLine,
+    JSON.stringify({ plain: plain.keel, keel }));
+  // The dots' `Weave`: folds like the Ball's, and is greyed with the reason
+  // above its limit.
+  const weaveOf = async () => {
+    await sleep(400);
+    return page.evaluate(`(() => {
+      const group = [...document.querySelectorAll('${card} .hud__subgroup')]
+        .find((item) => item.querySelector('.hud__subgroup-title')?.textContent.startsWith('Weave'));
+      const title = group.querySelector('.hud__subgroup-title');
+      const rows = [...group.querySelectorAll('.hud__subgroup-body .hud__control')].filter((row) => row.getClientRects().length > 0);
+      return { on: title.querySelector('input').checked, greyed: title.querySelector('input').disabled, title: title.textContent.trim(),
+        titleHeight: Math.round(title.getBoundingClientRect().height), rows: rows.map((row) => row.textContent.trim()).join(),
+        rowsGreyed: rows.every((row) => row.querySelector('input').disabled),
+        oneLine: rows.every((row) => { const v = row.querySelector('.hud__value'); return v.scrollWidth <= v.clientWidth + 1 && v.getBoundingClientRect().height < 30; }) };
+    })()`);
+  };
+  const clickWeave = () => page.evaluate(`[...document.querySelectorAll('${card} .hud__subgroup-title')]
+    .find((item) => item.textContent.startsWith('Weave')).querySelector('input').click()`);
+  const count = await page.evaluate(`[...document.querySelectorAll('${card} > .hud__control--select')]
+    .find((row) => row.querySelector('span')?.textContent === 'Count').querySelector('select').value`);
+  await set('Count', '100');
+  const weaveOff = await weaveOf();
+  await clickWeave();
+  await slide('Agility', 600);
+  const weaveOn = await weaveOf();
+  await set('Count', '500');
+  const weaveMany = await weaveOf();
+  await set('Count', '100');
+  await slide('Agility', 300);
+  await clickWeave();
+  await set('Count', count);
+  check(`${label}: the dots' Weave is off by default, opens Agility and Sight, and is greyed with the reason above 300 dots`,
+    !weaveOff.on && weaveOff.rows === '' && weaveOn.on && weaveOn.rows.includes('600°/s') && weaveOn.rows.includes('1.0 s')
+      && weaveOn.oneLine && !weaveOn.rowsGreyed && weaveMany.greyed && weaveMany.rowsGreyed && weaveMany.title.includes('Count up to 300')
+      && weaveMany.titleHeight <= weaveOn.titleHeight + 2,
+    JSON.stringify({ weaveOff, weaveOn, weaveMany }));
+  // Back to today's look, so the saved work does not carry koi on.
+  for (const name of ['Kohaku', 'Showa', 'Gold', 'Wild carp']) {
+    await tick(name);
+  }
+  await fishSkin('off');
+  await set('Shape', shape);
+  const back = await probe();
+  check(`${label}: back on the first shape the marble Skin returns`,
+    back.marbles && !back.fish && back.ticked === 'Kohaku,Showa,Gold' && back.overlay === '', JSON.stringify(back));
 }
 
 // Evaluates to `Spin Lab`'s bar and overlay.

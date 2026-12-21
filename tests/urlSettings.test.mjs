@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { DEFAULT_SETTINGS } from '../.test-build/sim/settings.js';
-import { settingsFromUrl } from '../.test-build/app/urlSettings.js';
+import { settingsFromUrl, startSpeedFromUrl } from '../.test-build/app/urlSettings.js';
 
 test('url settings keep defaults without diagnostic parameters', () => {
   const settings = settingsFromUrl(DEFAULT_SETTINGS, '');
@@ -80,6 +80,14 @@ test('url fx=weave opens the Weave trial scene; nothing else turns weave on', ()
   assert.equal(trial.ballShape, 'fish');
   assert.equal(trial.particleShape, 'circle');
   assert.equal(settingsFromUrl(DEFAULT_SETTINGS, '?fx=fish').ballWeave, false);
+});
+
+test('url fx=school opens koi that avoid each other, already swimming', () => {
+  const trial = settingsFromUrl(DEFAULT_SETTINGS, '?fx=school');
+  assert.deepEqual([trial.particleWeave, trial.particleShape, trial.particleFishSkin], [true, 'fish', 'koi']);
+  assert.equal(trial.particleTurnTime, 0);
+  assert.ok(startSpeedFromUrl('?fx=school') > 0);
+  assert.equal(startSpeedFromUrl('?fx=weave'), null);
 });
 
 test('url fx parameter turns the PoC motion effects on for dots and ball', () => {

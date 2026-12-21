@@ -92,7 +92,30 @@ import {
 // preset has a marble dot); with it removed the hash is `0ed3e25a...2c4ac6`.
 // Then the default `particleShapeOpacity` 0.7 became 1 (the first line of
 // the text only; every preset keeps its own).
-const GOLDEN_SHA256 = 'e0679273e99a82db695316b08b1702f85f7e78003c0bd400fcec3f972fdfbb05';
+// Then (2026-12-17, `feature/koi-skin`) the fish's skin: `particleFishSkin:
+// "off"`, `particleKoi: "kohaku,showa,ogon"` after `particleSkinGlass`
+// (every preset keeps its plain fish); with them removed the hash is the
+// previous `e0679273...dfbb05`.
+// Then (same branch) `Turn time`: `particleTurnTime: 0` after
+// `particleShapeTurn` (0: every preset turns as before); with it removed the
+// hash is the previous `7208fd5d...007229`.
+// Then (same branch) `Keel`: `particleKeel: 0` after `particleTurnTime` (0:
+// every path as before); with it removed the hash is the previous
+// `4cfb4dcf...28e4c8`. Then (same branch) the dots' `Weave`:
+// `particleWeave: false`, `particleWeaveTurn: 300`, `particleWeaveSight: 1`
+// after `particleKeel` (off: every preset as before); with them removed the
+// hash is the previous `dc5a398e...f3ba8e`.
+// Then (2026-12-20, `feature/larva-in-app`) the soft creatures:
+// `particleCrawlerBuild`, `particleCrawlerSkin`, `particleCrawlerPattern`,
+// `particleCrawlerSquirm` after `particleShape`, `particleCrawl`,
+// `particleCrawlWander`, `particleCrawlTurns`, `particleResistance` (`Crawl`
+// 0, `Resistance` off: every preset as before); with them removed the hash
+// is the previous `cb01f2b6...dfc5e`. Then (same branch, step 2) the
+// snake's rows: `particleCrawlerWave: "off"` after `particleCrawlerSquirm`,
+// `particleCrawlSway: "off"`, `particleCrawlPulse: false` after
+// `particleCrawlTurns` (all off: every preset as before); with them removed
+// the hash is the previous `42ca896e...decfca50`.
+const GOLDEN_SHA256 = 'c8dba25de10b6ad3561edf608f8af5255a0a749c6208dc77a06d5151861fd614';
 
 export function presetGoldenText() {
   const lines = [JSON.stringify(presetFromSettings(DEFAULT_SETTINGS))];
