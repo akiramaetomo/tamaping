@@ -3,7 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { koiPainter } from '../.test-build/render/koiPaint.js';
-import { dealtCoat, DEFAULT_KOI, koiCoats, KOI_COATS, storedKoi, toggleCoat } from '../.test-build/sim/koi.js';
+import { ballKoiCoat, dealtCoat, DEFAULT_BALL_KOI, DEFAULT_KOI, koiCoats, KOI_COATS, storedKoi, toggleCoat } from '../.test-build/sim/koi.js';
+import { BALL_KOI_BASE_TEXELS, ballKoiScale } from '../.test-build/render/ballKoiScale.js';
+import { KOI_FISH } from '../.test-build/render/fishBody.js';
 import { normalizePresetSettings, presetFromSettings } from '../.test-build/sim/presets.js';
 import { DEFAULT_SETTINGS } from '../.test-build/sim/settings.js';
 
@@ -99,4 +101,38 @@ test('a work keeps the fish skin and its coats; old works are Plain, unknown coa
   assert.equal(odd.particleKoi, 'kohaku,wild');
   assert.equal(normalizePresetSettings({ ...saved, particleKoi: '' }).particleKoi, DEFAULT_KOI);
   assert.deepEqual(koiCoats(storedKoi([...KOI_COATS].reverse())), [...KOI_COATS]);
+});
+
+test('the Ball wears one coat: several or unknown names read as the first known, else Kohaku', () => {
+  assert.equal(ballKoiCoat('showa'), 'showa');
+  assert.equal(ballKoiCoat('wild,kohaku'), 'kohaku');
+  assert.equal(ballKoiCoat('tuna'), DEFAULT_BALL_KOI);
+  assert.equal(ballKoiCoat(''), 'kohaku');
+});
+
+test('a work keeps the Ball fish skin and its coat; old works are Plain', () => {
+  const saved = presetFromSettings({ ...DEFAULT_SETTINGS, ballFishSkin: 'koi', ballKoi: 'karasu' });
+  const loaded = normalizePresetSettings(saved);
+  assert.equal(loaded.ballFishSkin, 'koi');
+  assert.equal(loaded.ballKoi, 'karasu');
+  const { ballFishSkin: _a, ballKoi: _b, ...old } = saved;
+  assert.equal(normalizePresetSettings(old).ballFishSkin, 'off');
+  assert.equal(normalizePresetSettings(old).ballKoi, 'kohaku');
+  const odd = normalizePresetSettings({ ...saved, ballFishSkin: 'shark', ballKoi: 'tuna' });
+  assert.equal(odd.ballFishSkin, 'off');
+  assert.equal(odd.ballKoi, 'kohaku');
+  // The dots' choice and the Ball's do not touch each other.
+  assert.equal(loaded.particleFishSkin, DEFAULT_SETTINGS.particleFishSkin);
+});
+
+test('the Ball koi picture: one texel per screen pixel, from the dots\' size up to 2048 texels wide', () => {
+  // The koi form is 10 radii long in a 512-texel picture with 4-texel margins.
+  assert.equal(Math.floor((512 - 8) / (KOI_FISH.nose + KOI_FISH.tail)), BALL_KOI_BASE_TEXELS);
+  assert.equal(ballKoiScale(10, 1), 1);
+  assert.equal(ballKoiScale(52, 2), 2.25);
+  assert.ok(ballKoiScale(52, 2) * BALL_KOI_BASE_TEXELS >= 104);
+  assert.equal(ballKoiScale(200, 2), 4);
+  assert.equal(ballKoiScale(200, 3), 4);
+  // A small change of size keeps the picture.
+  assert.equal(ballKoiScale(51, 2), ballKoiScale(52, 2));
 });

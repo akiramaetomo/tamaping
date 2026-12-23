@@ -1,5 +1,5 @@
 import { GRAVITY_CORE_RADIUS_DEFAULT } from './gravityCore';
-import { DEFAULT_KOI } from './koi';
+import { DEFAULT_BALL_KOI, DEFAULT_KOI, type KoiCoat } from './koi';
 import { volumeFromDb } from './voiceVolume';
 
 export type CollisionMode = 'independence-overlapping' | 'collision-physical';
@@ -117,8 +117,9 @@ export const PARTICLE_SHAPES: readonly ParticleShape[] = [...BODY_SHAPES, 'crawl
 // `Pattern`. Look only.
 export type CrawlerBuild = 'stout' | 'slender' | 'long' | 'thin';
 export const CRAWLER_BUILDS: readonly CrawlerBuild[] = ['stout', 'slender', 'long', 'thin'];
-export type CrawlerSkin = 'larva' | 'parasite' | 'snake' | 'caterpillar';
-export const CRAWLER_SKINS: readonly CrawlerSkin[] = ['larva', 'parasite', 'snake', 'caterpillar'];
+// `plain`: the body in the dot's own colour, as `Circle` is for the dots.
+export type CrawlerSkin = 'plain' | 'larva' | 'parasite' | 'snake' | 'caterpillar';
+export const CRAWLER_SKINS: readonly CrawlerSkin[] = ['plain', 'larva', 'parasite', 'snake', 'caterpillar'];
 export type CrawlerPattern = 'plain' | 'stripes' | 'blotches';
 export const CRAWLER_PATTERNS: readonly CrawlerPattern[] = ['plain', 'stripes', 'blotches'];
 // `Crawl` `Wander`: the heading's wander at full size or a fifth.
@@ -462,6 +463,10 @@ export type DotpingSettings = {
   // under `Koi`, as `koi.ts` stores them. In presets.
   particleFishSkin: FishSkin;
   particleKoi: string;
+  // The Ball card's `Skin` while `Shape` is `Fish`, and its one coat (spec
+  // `Proposed: Koi for the Ball's Fish`). In presets.
+  ballFishSkin: FishSkin;
+  ballKoi: KoiCoat;
   // Canvas multisampling (4x MSAA). Off by default since 2026-11-27: on an
   // iPad it cost more than any effect, and sprites have their own soft
   // edges; only vector shapes (the Ball, its trail, the table frame) lose
@@ -623,6 +628,8 @@ export const DEFAULT_SETTINGS: DotpingSettings = {
   particleSkinGlass: 0.3,
   particleFishSkin: 'off',
   particleKoi: DEFAULT_KOI,
+  ballFishSkin: 'off',
+  ballKoi: DEFAULT_BALL_KOI,
   canvasAntialias: false,
   soundEnabled: true,
   audioBallWaveform: 'triangle',

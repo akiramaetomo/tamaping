@@ -66,6 +66,15 @@ const SCHOOL_SCENE_SETTINGS = {
   contactRestitution: 1,
   wallRestitution: 1,
 } as const satisfies Partial<DotpingSettings>;
+// `?fx=ballkoi`: a large Ball as a koi among the default crowd, for judging
+// the Ball's `Koi` up close (spec `Proposed: Koi for the Ball's Fish`). The
+// coat is chosen on the Ball card.
+const BALL_KOI_SCENE_SETTINGS = {
+  ballShape: 'fish',
+  ballShapeTurn: 'motion',
+  ballFishSkin: 'koi',
+  controlBallRadius: 40,
+} as const satisfies Partial<DotpingSettings>;
 // `?fx=crawler`: a crowd of larvae that crawl and lie on each other, for
 // judging `Shape` `Crawler`, `Crawl` and `Resistance` (spec `Proposed: the
 // soft creatures in the app`). No Ball until the screen is touched; dots
@@ -230,6 +239,10 @@ export function settingsFromUrl(defaults: DotpingSettings, search: string): Dotp
 
   if (fx.includes('school')) {
     Object.assign(settings, SCHOOL_SCENE_SETTINGS);
+  }
+
+  if (fx.includes('ballkoi')) {
+    Object.assign(settings, BALL_KOI_SCENE_SETTINGS);
   }
 
   if (fx.includes('crawler')) {

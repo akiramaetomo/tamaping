@@ -2128,12 +2128,14 @@ export class DotpingApp {
     const skin = this.renderer?.ballSkinLabel;
     const particleSkin = this.renderer?.particleSkinLabel;
     const fishSkin = this.renderer?.fishSkinLabel;
+    const ballFish = this.renderer?.ballFishLabel;
     return [
       lines[0],
       ...buildInfoLines(currentBuildInfo(), version, window.location.search, window.isSecureContext),
       ...(skin ? [`ball_skin=${skin}`] : []),
       ...(particleSkin ? [`particle_skin=${particleSkin}`] : []),
       ...(fishSkin ? [`fish_skin=${fishSkin}`] : []),
+      ...(ballFish ? [`ball_fish=${ballFish}`] : []),
       ...dotMotionDebugLines(this.settings),
       ...presetSwitchDebugLines(this.presetSwitch),
       ...spinSoundDebugLines(

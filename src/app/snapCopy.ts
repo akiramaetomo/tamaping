@@ -112,6 +112,8 @@ export const SNAP_COPY_GROUPS: readonly SnapCopyGroup[] = [
   { id: 'ball.weave-walls', keys: ['ballWeaveWalls'] },
   { id: 'ball.color', keys: ['controlBallPalette'] },
   { id: 'ball.rim', keys: ['controlBallRimEnabled'] },
+  { id: 'ball.fishSkin', keys: ['ballFishSkin'] },
+  { id: 'ball.koi', keys: ['ballKoi'] },
   ...fx('ball'),
   { id: 'ball.spin-damping', keys: ['ballSpinDamping'] },
   { id: 'ball.spin-grip', keys: ['ballSpinByHand'] },

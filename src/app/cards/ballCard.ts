@@ -22,6 +22,7 @@ import {
   weightFromSlider,
 } from '../settingScales';
 import type { CardContext } from './cardContext';
+import { fishSkinRows } from './fishSkinRows';
 import { shapeEffectControls } from './shapeEffects';
 import { skinRows } from './skinRows';
 
@@ -123,6 +124,12 @@ export function buildBallCard(ctx: CardContext, controls: ControlRegistry): HTML
     onChange: (checked) => ctx.update({ ballWeaveWalls: checked }),
     enabled: () => ctx.settings().ballWeave,
   }));
+  // A koi keeps its own colours, so the Ball's colour then shows in the
+  // trail, the rays and the afterglow only.
+  const ballColorSeen = () => {
+    const { ballShape, ballFishSkin, ballFxRays, ballFxTrail, ballFxAfterglow } = ctx.settings();
+    return ballShape !== 'fish' || ballFishSkin === 'off' || ballFxRays || ballFxTrail || ballFxAfterglow;
+  };
   const ballColor = el(selectSetting<BallPalette>({
     id: 'ball.color',
     card: 'ball',
@@ -140,12 +147,16 @@ export function buildBallCard(ctx: CardContext, controls: ControlRegistry): HTML
     ],
     read: () => ctx.settings().controlBallPalette,
     onChange: (value) => ctx.update({ controlBallPalette: value as BallPalette }, false),
+    enabled: ballColorSeen,
   }));
   // `Skin` (`Plain`, a simple design, a marble or the strobe disc), its
   // colours and `Gloss`, shared with the Particles card. A separate choice
   // from `Shape` (the outline); a skin shows only on `Circle`. `Color` sets
   // the trail and afterglow, and tints a skin in `Palette colors`.
   const skin = skinRows(ctx, 'ball', BALL_SKIN_CHOICES);
+  // The fish's own `Skin`, `Plain` or one `Koi` coat, in place of the
+  // round body's while `Shape` is `Fish`.
+  const fishSkin = fishSkinRows(ctx, skin.rows, 'ball');
   const ballRim = el(toggleSetting({
     id: 'ball.rim',
     card: 'ball',
@@ -153,17 +164,21 @@ export function buildBallCard(ctx: CardContext, controls: ControlRegistry): HTML
     panelLabel: 'Ball rim',
     read: () => ctx.settings().controlBallRimEnabled,
     onChange: (checked) => ctx.update({ controlBallRimEnabled: checked }, false),
-    // A drawn skin has its own glass rim, so the toggle has no effect then.
-    enabled: () => !skin.skinDrawn(),
+    // A drawn skin has its own glass rim and a koi has none, so the toggle
+    // has no effect then.
+    enabled: () => !skin.skinDrawn() && !fishSkin.koiDrawn(),
   }));
   const shapeEffects = shapeEffectControls(ctx, controls, 'ball');
 
+  // As the Particles card: `Shape` first and its `Skin` under it (spec
+  // `Proposed: the Ball card in the Particles card's order`).
   return [
+    shapeEffects.shape,
+    ...skin.rows,
+    fishSkin.line,
     ballSize,
     ballWeight,
     ballColor,
-    ...skin.rows,
-    shapeEffects.shape,
     shapeEffects.effects,
     createSettingsSection('ball.details', 'Details', [
       createSettingsSubgroup('Motion', [ballMode, ballDamping]),

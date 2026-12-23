@@ -147,10 +147,11 @@ export function buildParticlesCard(
   }));
   // Koi keep their own colours, so the dots' colour and speed glow then show
   // in the trail, the rays and the afterglow only.
-  // Crawlers keep their skins' colours and show no effects.
+  // Crawlers keep their skins' colours and show no effects; `Plain` takes
+  // the dot's colour.
   const dotColorSeen = () => {
     const { particleShape, particleFishSkin, particleFxRays, particleFxTrail, particleFxAfterglow } = ctx.settings();
-    if (particleShape === 'crawler') return false;
+    if (particleShape === 'crawler') return ctx.settings().particleCrawlerSkin === 'plain';
     return particleShape !== 'fish' || particleFishSkin === 'off'
       || particleFxRays || particleFxTrail || particleFxAfterglow;
   };
@@ -191,8 +192,9 @@ export function buildParticlesCard(
     format: () => `${ctx.settings().particleRimWidth}%`,
     onInput: (value) => ctx.update({ particleRimWidth: value }, false),
     // A drawn skin has its own glass rim and koi have none, so the slider has
-    // no effect then.
-    enabled: () => !skin.skinDrawn() && !fishSkin.koiDrawn() && !crawler.crawler(),
+    // no effect then; of the crawlers' skins only `Plain` has a rim.
+    enabled: () => !skin.skinDrawn() && !fishSkin.koiDrawn()
+      && (!crawler.crawler() || ctx.settings().particleCrawlerSkin === 'plain'),
   }));
   const particleGlow = el(selectSetting<ParticleGlowMode>({
     id: 'particles.glow',

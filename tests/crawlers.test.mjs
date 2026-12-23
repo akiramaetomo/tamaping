@@ -280,6 +280,16 @@ test('the new settings are saved with a work, and an old work loads them off', (
   assert.equal(normalizePresetSettings({ ...old, particleShape: 'worm' }).particleShape, 'circle');
 });
 
+// `Skin` `Plain` (spec `Proposed: Plain for the Crawler's Skin`).
+test('Skin Plain is saved with a work; a work without the key stays Larva', () => {
+  const plain = normalizePresetSettings(presetFromSettings({ ...DEFAULT_SETTINGS, particleShape: 'crawler', particleCrawlerSkin: 'plain' }));
+  assert.equal(plain.particleCrawlerSkin, 'plain');
+  const old = presetFromSettings({ ...DEFAULT_SETTINGS, particleShape: 'crawler' });
+  delete old.particleCrawlerSkin;
+  assert.equal(normalizePresetSettings(old).particleCrawlerSkin, 'larva');
+  assert.equal(DEFAULT_SETTINGS.particleCrawlerSkin, 'larva');
+});
+
 // Step 2: the snake's rows (spec `Step 2 proposed: the snake's rows`).
 
 test('Body (the wave) turns Sway off; on Stout and on a circle Body goes straight', () => {

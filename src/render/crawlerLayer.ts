@@ -8,12 +8,19 @@
 import { CanvasSource, Sprite, Texture } from 'pixi.js';
 import type { CrawlersSnapshot } from '../sim/crawlers';
 import type { CrawlerBuild, CrawlerPattern, CrawlerSkin } from '../sim/settings';
-import { drawLarva, larvaTone, type LarvaForm, type LarvaLook } from './larvaPaint';
+import { drawLarva, drawPlainCrawler, larvaTone, type LarvaForm, type LarvaLook } from './larvaPaint';
 
 export type CrawlerLook = {
   skin: CrawlerSkin;
   pattern: CrawlerPattern;
   squirm: boolean;
+};
+
+// `Skin` `Plain`: each body's colour by its dot id (the dot's palette
+// colour with `Glow` applied), and `Rim %`.
+export type PlainColours = {
+  colourOf: (id: number) => number;
+  rim: number;
 };
 
 // Seconds over which the "on top" marks come and go, so they never pop.
@@ -49,7 +56,15 @@ export class CrawlerLayer {
   }
 
   // `pixelScale`: device pixels per world unit (view scale times resolution).
-  draw(snapshot: CrawlersSnapshot, width: number, height: number, pixelScale: number, look: CrawlerLook, opacity: number) {
+  draw(
+    snapshot: CrawlersSnapshot,
+    width: number,
+    height: number,
+    pixelScale: number,
+    look: CrawlerLook,
+    opacity: number,
+    plain: PlainColours,
+  ) {
     const now = performance.now();
     const seconds = this.last > 0 ? Math.min((now - this.last) / 1000, 0.1) : 0;
     this.last = now;
@@ -70,6 +85,23 @@ export class CrawlerLayer {
       const id = snapshot.ids[i];
       const lift = (this.lift[id] ?? 0) + ((snapshot.onTop[i] ? 1 : 0) - (this.lift[id] ?? 0)) * ease;
       this.lift[id] = lift;
+      if (look.skin === 'plain') {
+        // The looks the user chose on the sample page (2026-12-23).
+        drawPlainCrawler(context, snapshot.joints, i, snapshot.radius[i], {
+          squirm: snapshot.squirm[i],
+          lift,
+          shadow: true,
+          grow: true,
+          pixelRatio: pixelScale,
+          colour: plain.colourOf(id),
+          form,
+          outline: 'capsule',
+          squirmLook: look.squirm ? 'shade' : 'off',
+          edge: false,
+          rim: plain.rim,
+        });
+        continue;
+      }
       let tone = this.tones.get(id);
       if (!tone) {
         tone = larvaTone(look.skin, look.pattern, idRandom(id, 1));

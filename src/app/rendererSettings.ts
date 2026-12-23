@@ -4,6 +4,7 @@
 
 import type { PixiRenderer } from '../render/pixiRenderer';
 import type { DotpingSettings } from '../sim/settings';
+import { ballKoiCoat } from '../sim/koi';
 
 export function applyRendererSettings(
   renderer: PixiRenderer,
@@ -23,6 +24,7 @@ export function applyRendererSettings(
   renderer.setParticleSkin(settings.particleSkin, settings.particleSkinColor, settings.particleSkinGloss === 'on');
   // Before the shape, so a work with koi paints them once.
   renderer.setFishKoi(settings.particleFishSkin === 'koi' ? settings.particleKoi : null);
+  renderer.setBallKoi(settings.ballFishSkin === 'koi' ? ballKoiCoat(settings.ballKoi) : null);
   renderer.setParticleTurnTime(settings.particleTurnTime);
   renderer.setParticleGlass(settings.particleSkinGlass);
   renderer.setCrawlerLook(settings.particleShape === 'crawler'

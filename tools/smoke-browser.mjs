@@ -350,8 +350,8 @@ async function runSettingsCards(page, url) {
   await click(page, '.hud__tab[data-tab="ball"]');
   let card = await page.evaluate(BALL_CARD_PROBE);
   check('Ball card: Details starts closed', card.open === false);
-  check('Ball card: main rows are Size, Weight, Color, Skin, Shape',
-    card.mainLabels.join() === 'Size,Weight,Color,Skin,Shape', card.mainLabels.join());
+  check('Ball card: main rows are Shape, Skin, Size, Weight, Color (the Particles card\'s order)',
+    card.mainLabels.join() === 'Shape,Skin,Size,Weight,Color', card.mainLabels.join());
   check('Ball card: effect toggles share one row',
     card.effectLabels.join() === 'Rays,Trail,Afterglow' && card.effectRowOneLine, card.effectLabels.join());
 
@@ -2391,7 +2391,83 @@ async function checkBallSkinRows(page, label) {
   const back = await probe();
   check(`${label}: Ball Skin back to Plain, Own colors, gloss on`,
     back.overlay === '' && back.color.value === 'own' && back.gloss.checked, JSON.stringify(back));
+  await checkBallKoiRows(page, label);
   await page.evaluate(`document.querySelector('.hud__tab[data-tab="spin"]').click()`);
+}
+
+// The Ball card's `Skin` while `Shape` is `Fish`: `Plain` or one `Koi`
+// coat (spec `Proposed: Koi for the Ball's Fish`).
+const BALL_KOI_PROBE = `(() => {
+  const card = document.querySelector('.hud__group--ball');
+  const shown = (element) => Boolean(element) && element.getClientRects().length > 0;
+  const list = card.querySelector('.koi-picker');
+  const color = [...card.querySelectorAll(':scope > .hud__control--select')]
+    .find((row) => row.querySelector('span')?.textContent === 'Color');
+  const rim = [...card.querySelectorAll('[data-section="ball.details"] .hud__toggle')]
+    .find((row) => row.textContent.trim() === 'Rim');
+  const effectOn = [...card.querySelectorAll(':scope > .hud__effect-toggles .hud__toggle')]
+    .some((row) => row.querySelector('input').checked);
+  return {
+    marbles: shown(card.querySelector(':scope > .hud__skin-main')),
+    fish: shown(card.querySelector('.hud__fish-skin select')),
+    options: [...card.querySelectorAll('.hud__fish-skin option')].map((o) => o.textContent).join(),
+    list: shown(list),
+    radios: list.querySelectorAll('input[type="radio"]').length,
+    buttons: [...list.querySelectorAll('.koi-picker__head button')].filter(shown).length,
+    head: list.querySelector('.koi-picker__head span')?.textContent,
+    ticked: [...list.querySelectorAll('label')].filter((item) => item.querySelector('input').checked)
+      .map((item) => item.textContent).join(),
+    locked: list.querySelectorAll('input:disabled').length,
+    cut: [...list.querySelectorAll('label')].filter((item) => item.scrollWidth > item.clientWidth).length,
+    colorRight: color.querySelector('select').disabled === (shown(list) && !effectOn),
+    rimDisabled: rim?.querySelector('input')?.disabled ?? null,
+    scrollWidth: document.documentElement.scrollWidth - innerWidth,
+    overlay: (document.querySelector('.debug')?.textContent ?? '')
+      .split('\\n').filter((line) => line.startsWith('ball_fish=')).join(),
+  };
+})()`;
+
+async function checkBallKoiRows(page, label) {
+  const card = '.hud__group--ball';
+  const probe = async () => {
+    await sleep(600);
+    return page.evaluate(BALL_KOI_PROBE);
+  };
+  const select = (selector, value) => page.evaluate(`(() => {
+    const select = ${selector};
+    select.value = '${value}';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const shape = (value) => select(`[...document.querySelectorAll('${card} > .hud__control--select')]
+    .find((row) => row.textContent.startsWith('Shape')).querySelector('select')`, value);
+  const fishSkin = (value) => select(`document.querySelector('${card} .hud__fish-skin select')`, value);
+  const pick = (name) => page.evaluate(`[...document.querySelectorAll('${card} .koi-picker label')]
+    .find((item) => item.textContent === '${name}').querySelector('input').click()`);
+  const circle = await probe();
+  await shape('fish');
+  const plain = await probe();
+  await fishSkin('koi');
+  const koi = await probe();
+  await pick('Karasu');
+  const karasu = await probe();
+  check(`${label}: the Ball's Fish has its own Skin, Plain by default; Koi opens a one-choice list, Kohaku first, and draws the coat`,
+    circle.marbles && !circle.fish && !circle.list
+      && !plain.marbles && plain.fish && plain.options === 'Plain,Koi' && !plain.list && plain.overlay === ''
+      && plain.colorRight && plain.rimDisabled === false
+      && koi.list && koi.radios === 10 && koi.buttons === 0 && koi.head === 'Koi: Kohaku' && koi.ticked === 'Kohaku'
+      && koi.locked === 0 && koi.colorRight && koi.rimDisabled === true
+      && /^ball_fish=koi:kohaku texels=\d+\/r paint=\d+ms$/.test(koi.overlay)
+      && karasu.ticked === 'Karasu' && karasu.head === 'Koi: Karasu' && karasu.overlay.startsWith('ball_fish=koi:karasu '),
+    JSON.stringify({ circle, plain, koi, karasu }));
+  check(`${label}: the Ball's koi list: names whole, no sideways scroll`,
+    koi.cut === 0 && koi.scrollWidth <= 0, JSON.stringify(koi));
+  // Back to today's look.
+  await pick('Kohaku');
+  await fishSkin('off');
+  await shape('circle');
+  const back = await probe();
+  check(`${label}: the Ball back to the Circle, the koi list hidden`,
+    back.marbles && !back.fish && !back.list && back.overlay === '', JSON.stringify(back));
 }
 
 // The Particles card's `Skin`, with its colours and `Gloss` on the lines
@@ -2590,6 +2666,28 @@ async function checkCrawlerRows(page, label, set) {
     select.value = '${value}';
     select.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
+  // `Skin` `Plain` takes the dot's colour controls; the other skins grey them.
+  const colourRows = () => page.evaluate(`(() => {
+    const rows = [...document.querySelectorAll('${card} .hud__control')];
+    const off = (name) => rows.find((row) => (row.querySelector('span')?.textContent ?? '').startsWith(name))
+      ?.querySelector('select, input')?.disabled;
+    return { color: off('Color'), glow: off('Glow'), bright: off('Bright'), vivid: off('Vivid'), rim: off('Rim %') };
+  })()`);
+  const larvaColours = await colourRows();
+  const crawlerSkin = (value) => page.evaluate(`(() => {
+    const select = document.querySelector('${card} .hud__crawler:not(.hud__crawler--details) select');
+    select.value = '${value}';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await crawlerSkin('plain');
+  await sleep(400);
+  const plainColours = await colourRows();
+  const plain = await probe();
+  await crawlerSkin('larva');
+  check(`${label}: Skin Plain enables Color, Glow, Bright, Vivid and Rim %, greyed under Larva; the overlay names it`,
+    Object.values(larvaColours).every((off) => off === true) && Object.values(plainColours).every((off) => off === false)
+      && plain.overlay.includes('crawler=slender:plain'),
+    JSON.stringify({ larvaColours, plainColours, overlay: plain.overlay }));
   await pick('Sway', 'body');
   const waved = await probe();
   await page.evaluate(`(() => {
@@ -2618,7 +2716,7 @@ async function checkCrawlerRows(page, label, set) {
       && crawler.rows === 'Skin,Pattern · snake only,Build,Squirm' && crawler.oneLine && crawler.bodyWave === false
       && crawler.shapeFirst && crawler.bodyFirst
       && crawler.helpText === 'Crawler help' && crawler.helpSize >= 14
-      && crawler.skins === 'Larva,Parasite,Snake,Caterpillar,Plain,Stripes,Blotches'
+      && crawler.skins === 'Plain,Larva,Parasite,Snake,Caterpillar,Plain,Stripes,Blotches'
       && crawler.turnDisabled === true && crawler.overlay.includes('crawler=slender:larva') && crawler.scrollWidth <= 0
       && !after.line && !after.body && after.marbles,
     JSON.stringify({ before, crawler, after }));

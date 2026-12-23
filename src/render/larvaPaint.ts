@@ -376,6 +376,201 @@ export function drawLarva(
   ctx.restore();
 }
 
+// `Skin` `Plain` (proposal of 2026-12-23, on the sample page
+// `crawler-plain-samples.html` first): the body as a plain silhouette in the
+// dot's colour, as `Circle` is for the dots. The three looks still to be
+// chosen on screen are options here.
+export type PlainOutline = 'capsule' | 'slender' | 'tapered';
+// How `Squirm` shows without rings: the travelling swell only, the swell
+// with a bunched part lighter and a stretched part darker, or not at all.
+export type PlainSquirm = 'width' | 'shade' | 'off';
+
+export type PlainLook = Pick<LarvaLook, 'squirm' | 'lift' | 'shadow' | 'grow' | 'pixelRatio'> & {
+  // The body's colour (0xrrggbb), `Glow` already applied.
+  colour: number;
+  form: LarvaForm;
+  outline: PlainOutline;
+  squirmLook: PlainSquirm;
+  // A faint darker edge (`縁取り` `うすく`).
+  edge: boolean;
+  // `Rim %`, 5 to 100: below 100 only an inside rim is drawn.
+  rim: number;
+};
+
+// How much lighter a bunched part, and darker a stretched one, is drawn
+// with `shade`, at the squirm's full bunching.
+export const PLAIN_SHADE = 0.22;
+// How far the nose lies in front of the head joint (radii), every build;
+// the round cap adds the half-width beyond it.
+const PLAIN_NOSE = 0.15;
+
+function capsuleWidth() {
+  return SLENDER_WIDTH;
+}
+
+export function drawPlainCrawler(
+  ctx: CanvasRenderingContext2D,
+  joints: Float64Array,
+  index: number,
+  radius: number,
+  look: PlainLook,
+) {
+  const { form } = look;
+  const along = ALONG[form];
+  const at = sampler(spine(joints, index, radius, LARVA_BODY[form].joints, PLAIN_NOSE));
+  const widthOf = look.outline === 'tapered' ? parasiteWidth : look.outline === 'slender' ? (u: number) => slenderWidth(u, along) : capsuleWidth;
+  const show = look.squirmLook === 'off' ? 0 : 1;
+  const samples = slenderSquirm(look.squirm, along, show, widthOf);
+  const wide = WIDE[form];
+  const left: number[] = [];
+  const right: number[] = [];
+  const centre: number[] = [];
+  const widths: number[] = [];
+  // Per sample: -1 fully stretched to 1 fully bunched, for `shade`.
+  const bunch: number[] = [];
+  for (let k = 0; k <= SAMPLES; k += 1) {
+    const { s, w: share } = samples[k];
+    const base = widthOf(k / SAMPLES);
+    const w = share * wide * radius;
+    const p = at(s);
+    centre.push(p.x, p.y);
+    widths.push(w);
+    left.push(p.x + p.nx * w, p.y + p.ny * w);
+    right.push(p.x - p.nx * w, p.y - p.ny * w);
+    // width ~ 1 / sqrt(stretch), so stretch = (base / share)^2.
+    const stretch = base > 0 && share > 0 ? (base / share) ** 2 : 1;
+    bunch.push(Math.max(-1, Math.min(1, (1 - stretch) / SLENDER_BUNCH)));
+  }
+
+  ctx.save();
+  if (look.grow && look.lift > 0) {
+    const mid = SAMPLES >> 1;
+    const cx = centre[mid * 2];
+    const cy = centre[mid * 2 + 1];
+    const scale = 1 + TOP_GROW * look.lift;
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+    ctx.translate(-cx, -cy);
+  }
+  const r = (look.colour >> 16) & 255;
+  const g = (look.colour >> 8) & 255;
+  const b = look.colour & 255;
+  const body: Body = { left, right, centre, widths };
+  const trunk = SLENDER_WIDTH * wide * radius;
+  const filled = look.rim >= 100;
+  const rimWidth = 2 * trunk * (look.rim / 100);
+  const fill = `rgb(${r}, ${g}, ${b})`;
+
+  // The shadow of the one on top, cast by the whole outline once.
+  if (look.shadow && look.lift > 0) {
+    const scale = look.pixelRatio;
+    ctx.save();
+    ctx.shadowColor = `rgba(0, 0, 0, ${TOP_SHADOW_ALPHA * look.lift})`;
+    ctx.shadowBlur = TOP_SHADOW_BLUR * radius * scale;
+    ctx.shadowOffsetX = TOP_SHADOW_OFFSET * 0.6 * radius * scale;
+    ctx.shadowOffsetY = TOP_SHADOW_OFFSET * radius * scale;
+    const outline = ribbon(body, 0, SAMPLES, true);
+    if (filled) {
+      ctx.fillStyle = fill;
+      ctx.fill(outline);
+    } else {
+      ctx.clip(outline);
+      ctx.strokeStyle = fill;
+      ctx.lineWidth = rimWidth;
+      ctx.lineJoin = 'round';
+      ctx.stroke(outline);
+    }
+    ctx.restore();
+  }
+
+  // A body lying over itself is drawn in pieces from the tail to the head,
+  // so the part on top covers the one below and no hole shows where the
+  // outline crosses itself.
+  const pieces = crossesItself(body) ? SELF_PIECES : 1;
+  for (let piece = pieces - 1; piece >= 0; piece -= 1) {
+    const from = Math.round((piece / pieces) * SAMPLES);
+    const to = Math.round(((piece + 1) / pieces) * SAMPLES);
+    const part = ribbon(body, Math.max(from - (pieces > 1 ? 1 : 0), 0), to, true);
+    ctx.save();
+    ctx.clip(part);
+    if (filled && look.squirmLook === 'shade') {
+      // The bands are the fill: each pixel is painted about once.
+      shadeBands(ctx, body, bunch, from, to, r, g, b);
+    } else if (filled) {
+      ctx.fillStyle = fill;
+      ctx.fill(part);
+    } else {
+      // The ground first, so a lower body does not show inside the rim.
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.fillStyle = '#000';
+      ctx.fill(part);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = fill;
+      ctx.lineWidth = rimWidth;
+      ctx.lineJoin = 'round';
+      ctx.stroke(ribbon(body, from, to, false));
+    }
+    ctx.restore();
+    if (look.edge) {
+      ctx.strokeStyle = `rgba(${r * 0.45 | 0}, ${g * 0.45 | 0}, ${b * 0.45 | 0}, 0.6)`;
+      ctx.lineWidth = Math.max(trunk * 0.14, 0.5);
+      ctx.stroke(ribbon(body, from, to, false));
+    }
+  }
+  ctx.restore();
+}
+
+// Samples per shade band, and between the colour stops of its gradient.
+// Each band is filled once, with a gradient along its chord whose stops sit
+// where each stop's sample projects onto the chord, so the shade runs
+// smoothly along a bent band at 4 fills a body; a fill costs about as
+// much as a band of 10 samples did (measured 2026-12-23).
+export const PLAIN_SHADE_BAND = 30;
+export const PLAIN_SHADE_STOP = 5;
+
+// The body's colour with the shade `m` (-1 stretched to 1 bunched): mixed
+// toward white or black by up to `PLAIN_SHADE`.
+function shaded(r: number, g: number, b: number, m: number) {
+  const t = PLAIN_SHADE * Math.abs(m);
+  const to = m > 0 ? 255 : 0;
+  return `rgb(${(r + (to - r) * t) | 0}, ${(g + (to - g) * t) | 0}, ${(b + (to - b) * t) | 0})`;
+}
+
+// The `shade` look as the body's fill: lighter where the body bunches,
+// darker where it stretches, between samples `from` and `to`. Each band
+// reaches one sample into the next, so no seam shows between them; the
+// first and last take the round ends.
+function shadeBands(
+  ctx: CanvasRenderingContext2D,
+  body: Body,
+  bunch: number[],
+  from: number,
+  to: number,
+  r: number,
+  g: number,
+  b: number,
+) {
+  const { centre } = body;
+  for (let start = from; start < to; start += PLAIN_SHADE_BAND) {
+    const end = Math.min(start + PLAIN_SHADE_BAND, to);
+    const x0 = centre[start * 2];
+    const y0 = centre[start * 2 + 1];
+    const dx = centre[end * 2] - x0;
+    const dy = centre[end * 2 + 1] - y0;
+    const span = dx * dx + dy * dy || 1;
+    const gradient = ctx.createLinearGradient(x0, y0, x0 + dx, y0 + dy);
+    let last = 0;
+    for (let k = start; k <= end; k += PLAIN_SHADE_STOP) {
+      const at = ((centre[k * 2] - x0) * dx + (centre[k * 2 + 1] - y0) * dy) / span;
+      last = Math.min(Math.max(at, last), 1);
+      gradient.addColorStop(last, shaded(r, g, b, bunch[k]));
+    }
+    gradient.addColorStop(1, shaded(r, g, b, bunch[end]));
+    ctx.fillStyle = gradient;
+    ctx.fill(ribbon(body, start, Math.min(end + 1, to), true));
+  }
+}
+
 // Pieces a body lying over itself is drawn in: each short enough not to
 // cover itself.
 const SELF_PIECES = 4;

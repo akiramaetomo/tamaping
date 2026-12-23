@@ -20,6 +20,15 @@ export function storedKoi(coats: readonly KoiCoat[]) {
   return koiCoats(coats.join(',')).join(',');
 }
 
+// The Ball's fish wears one coat (spec `Proposed: Koi for the Ball's Fish`).
+export const DEFAULT_BALL_KOI: KoiCoat = 'kohaku';
+
+// An unknown name, or several, read as one coat: the first known, else Kohaku.
+export function ballKoiCoat(stored: string): KoiCoat {
+  const names = stored.split(',');
+  return KOI_COATS.find((coat) => names.includes(coat)) ?? DEFAULT_BALL_KOI;
+}
+
 // The chosen coats with one ticked or unticked. The last one cannot be
 // unticked.
 export function toggleCoat(chosen: readonly KoiCoat[], coat: KoiCoat): KoiCoat[] {

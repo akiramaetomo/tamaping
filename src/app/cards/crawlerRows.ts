@@ -63,6 +63,7 @@ export function crawlerRows(ctx: CardContext) {
     label: 'Skin',
     panelLabel: 'Crawler skin',
     options: [
+      ['plain', 'Plain'],
       ['larva', 'Larva'],
       ['parasite', 'Parasite'],
       ['snake', 'Snake'],

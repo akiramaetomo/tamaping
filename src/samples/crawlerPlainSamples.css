@@ -1,0 +1,11 @@
+/* The Crawler `Plain` candidates: the trial page's styles
+   (`larvaSamples.css`), with the table drawn behind the canvases, since the
+   rim's inside is cut out of the canvas as it is in the app's layer. */
+#crowd,
+#close {
+  background: #0b0e12;
+}
+
+#close {
+  height: 260px;
+}

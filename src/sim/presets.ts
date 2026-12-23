@@ -24,7 +24,7 @@ import {
   SHAPE_TURNS,
   type ShapeTurn,
 } from './settings';
-import { koiCoats, storedKoi } from './koi';
+import { ballKoiCoat, koiCoats, storedKoi } from './koi';
 import { FACTORY_PRESET_DEFINITION_DATA } from './factoryPresetData';
 import { factoryPresetGenreLabel } from './factoryPresetGenres';
 import { STARTER_USER_PRESET_DATA } from './starterPresetData';
@@ -189,6 +189,8 @@ export const PRESET_TUNING_KEYS = [
   'particleSkinGlass',
   'particleFishSkin',
   'particleKoi',
+  'ballFishSkin',
+  'ballKoi',
   'ballSkin',
   'ballSkinColor',
   'ballSkinGloss',
@@ -823,6 +825,10 @@ export function normalizePresetSettings(value: unknown): PresetSettings {
     // load `Plain`.
     particleFishSkin: oneOf(source.particleFishSkin, FISH_SKINS) ?? base.particleFishSkin,
     particleKoi: typeof source.particleKoi === 'string' ? storedKoi(koiCoats(source.particleKoi)) : base.particleKoi,
+    // The Ball fish's `Skin` and its one coat (2026-12-23): presets from
+    // before them load `Plain`; an unknown coat loads `Kohaku`.
+    ballFishSkin: oneOf(source.ballFishSkin, FISH_SKINS) ?? base.ballFishSkin,
+    ballKoi: typeof source.ballKoi === 'string' ? ballKoiCoat(source.ballKoi) : base.ballKoi,
     // `Skin` (2026-12-05): presets from before it load `Plain` (`off`).
     ballSkin: oneOf(source.ballSkin, BALL_SKIN_CHOICES) ?? base.ballSkin,
     // The Ball's `Skin` colours and `Gloss` (2026-12-06): presets from before

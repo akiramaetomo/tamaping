@@ -7,7 +7,7 @@ import {
 } from './afterglow';
 import { type BallSkin, type SkinPicture, ballSkinFor, destroyBallSkin } from './ballSkin';
 import { SPIN_BLUR_SHUTTER, spinBlurIndex } from './spinBlur';
-import { CrawlerLayer, type CrawlerLook } from './crawlerLayer';
+import { CrawlerLayer, type CrawlerLook, type PlainColours } from './crawlerLayer';
 import { FIXED_STEP_SECONDS } from '../sim/fixedStep';
 import { RAY_TEXTURE_RADIUS, rayTexture, redrawRayTexture } from './fxTextures';
 import {
@@ -37,7 +37,9 @@ import {
   type MotionFx,
 } from './motionFx';
 import { FX_RANGES, SETTING_RANGES, USUAL_OPACITY } from '../sim/settings';
-import { FishMotion, fishParts, type Polygon } from './fishBody';
+import { FishMotion, KOI_FISH, fishParts, type Polygon } from './fishBody';
+import { BallKoi } from './ballKoi';
+import type { KoiCoat } from '../sim/koi';
 import type { WorldSnapshot } from '../sim/physicsWorld';
 import type {
   BallPalette,
@@ -142,6 +144,9 @@ export class PixiRenderer {
   // Ball fish beat and turn curl; the ball draws its bent outline live.
   private readonly ballFish = new FishMotion();
   private ballFishAt = -1;
+  // The Ball's fish in a koi coat, as a bent picture in place of the
+  // outlines; under `control`, so the grip ring stays on top.
+  private readonly ballKoi = new BallKoi();
   private ballRays: Sprite | null = null;
   private ballSparkle: Sprite | null = null;
   // The round Ball's skin (a marble): the pattern turns with the Ball, the
@@ -303,6 +308,7 @@ export class PixiRenderer {
       this.crawlerLayer.view,
       this.ballTrail,
       this.ballSkinView,
+      this.ballKoi.view,
       this.control,
       this.ballSparkle,
       this.ballRays,
@@ -330,6 +336,7 @@ export class PixiRenderer {
         this.app.stage.scale.x * this.app.renderer.resolution,
         this.crawlerLook,
         this.particleFx.opacity,
+        this.plainCrawlerColours(snapshot),
       );
     } else {
       this.crawlerLayer.hide();
@@ -397,6 +404,7 @@ export class PixiRenderer {
     this.ballAfterglow?.destroy();
     this.spriteParticles?.destroy();
     this.crawlerLayer.destroy();
+    this.ballKoi.destroy();
     this.ballRays?.texture.destroy(true);
     this.ballSparkle?.texture.destroy(true);
     this.app.destroy(true);
@@ -447,6 +455,17 @@ export class PixiRenderer {
 
   setBallRimEnabled(enabled: boolean) {
     this.ballRimEnabled = enabled;
+  }
+
+  // The Ball fish's koi coat, or null for the plain fish (spec `Proposed:
+  // Koi for the Ball's Fish`).
+  setBallKoi(coat: KoiCoat | null) {
+    this.ballKoi.setCoat(coat);
+  }
+
+  // For the debug overlay, while the Ball is a koi.
+  get ballFishLabel() {
+    return this.ballFx.shape === 'fish' ? this.ballKoi.label : null;
   }
 
   // The round Ball's skin from the settings: `off`, or a marble, the strobe
@@ -661,6 +680,7 @@ export class PixiRenderer {
       this.ballSparkle.visible = false;
     }
     this.ballSkinView.visible = false;
+    this.ballKoi.hide();
     if (!ball.visible) {
       this.ballTrailHistory.clear();
       this.ballTrail.clear();
@@ -729,14 +749,29 @@ export class PixiRenderer {
         turning ? (spin ? rotation : (motion?.heading ?? 0)) : null,
         seconds,
       );
-      const parts = fishParts(pose);
+      const koi = this.ballKoi.active;
+      const parts = fishParts(pose, koi ? KOI_FISH : undefined);
       footprint.polygons = parts.map((part) => fishPoints(part, ball.x, ball.y, ball.radius, rotation));
-      for (const part of parts) {
+      if (koi) {
+        // A koi keeps its own colours: no glow, fill or rim; `Opacity` as a
+        // skin's.
+        this.ballKoi.draw(
+          ball.x,
+          ball.y,
+          ball.radius,
+          rotation,
+          pose,
+          bodyAlpha(1, this.ballFx.opacity, USUAL_OPACITY.ball),
+          this.app.stage.scale.x * this.app.renderer.resolution,
+          now,
+        );
+      }
+      for (const part of koi ? [] : parts) {
         this.control
           .poly(fishPoints(part, ball.x, ball.y, ball.radius * 1.04, rotation))
           .fill({ color: style.glow, alpha: style.glowAlpha });
       }
-      for (const part of parts) {
+      for (const part of koi ? [] : parts) {
         const outline = fishPoints(part, ball.x, ball.y, ball.radius, rotation);
         this.control.poly(outline).fill({ color: style.fill, alpha: style.fillAlpha });
         if (this.ballRimEnabled) {
@@ -790,7 +825,7 @@ export class PixiRenderer {
       this.ballSparkle.tint = style.highlight;
       this.ballSparkle.alpha = bodyAlpha(BALL_SPARKLE_ALPHA, this.ballFx.opacity, USUAL_OPACITY.ball);
     }
-    if (!this.ballSkinView.visible) {
+    if (!this.ballSkinView.visible && !this.ballKoi.view.visible) {
       this.control.circle(ball.x, ball.y, Math.max(ball.radius * 0.16, 4)).fill({
         color: style.center,
         alpha: style.centerAlpha,
@@ -1024,6 +1059,22 @@ export class PixiRenderer {
         cap: 'round',
       });
     }
+  }
+
+  // `Plain` crawlers: the colour a dot of the same id would have now.
+  private plainCrawlerColours(snapshot: WorldSnapshot): PlainColours {
+    const particles = snapshot.particles;
+    this.ensureParticleColors(particles.length);
+    const brightness = this.particleBrightnessResponse;
+    const glowTargets = brightness > 0 ? this.ensureParticleGlowTargets(particles.length) : null;
+    return {
+      rim: this.particleRimWidthPercent,
+      colourOf: (id) => {
+        const base = this.particleBaseColors[id] ?? paletteColor(this.particlePalette, id);
+        const dot = particles[id];
+        return glowTargets && dot ? speedColorToward(dot.speed, base, brightness, glowTargets[id]) : base;
+      },
+    };
   }
 
   private ensureParticleColors(count: number) {

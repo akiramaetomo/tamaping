@@ -115,7 +115,10 @@ import {
 // `particleCrawlSway: "off"`, `particleCrawlPulse: false` after
 // `particleCrawlTurns` (all off: every preset as before); with them removed
 // the hash is the previous `42ca896e...decfca50`.
-const GOLDEN_SHA256 = 'c8dba25de10b6ad3561edf608f8af5255a0a749c6208dc77a06d5151861fd614';
+// Then (2026-12-23, `feature/ball-card`) the Ball's koi: `ballFishSkin:
+// "off"`, `ballKoi: "kohaku"` after `particleKoi` (`Plain`: every preset as
+// before); with them removed the hash is the previous `c8dba25d...61fd614`.
+const GOLDEN_SHA256 = 'c0ae25bf5e06940ed3cb90792635127ab794b1bbf1db104e9b3498863901f79d';
 
 export function presetGoldenText() {
   const lines = [JSON.stringify(presetFromSettings(DEFAULT_SETTINGS))];
