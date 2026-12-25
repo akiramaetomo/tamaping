@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier2d-compat';
 import { DEFAULT_SETTINGS } from '../.test-build/sim/settings.js';
 import { CRAWLER_BODIES, CRAWL_SWAY_ANGLES, Crawlers, bodyWaveActs, crawlerParams, crawlersAct, swayChoice, swayChoicePatch } from '../.test-build/sim/crawlers.js';
-import { CRAWL_EASE, PULSE_DEPTH, SOFT_MAX_COUNT, SWAY_ANGLE, SoftCrowd, SLENDER_BODY } from '../.test-build/sim/softCrowd.js';
+import { CRAWL_EASE, PULSE_DEPTH, SOFT_MAX_COUNT, SWAY_ANGLE, SoftCrowd, SLENDER_BODY, THREAD_MAX_COUNT, THIN_BODY } from '../.test-build/sim/softCrowd.js';
 import { DotpingPhysicsWorld } from '../.test-build/sim/physicsWorld.js';
 import { presetFromSettings, normalizePresetSettings } from '../.test-build/sim/presets.js';
 
@@ -214,7 +214,7 @@ test('Weave\'s turn becomes the crawler\'s own heading, so Crawl does not undo i
 });
 
 test('Crawler: the snapshot has each build\'s joints; nothing acts past SOFT_MAX_COUNT', () => {
-  for (const build of ['stout', 'slender', 'long', 'thin']) {
+  for (const build of ['stout', 'slender', 'long', 'thin', 'thread']) {
     const settings = { ...DEFAULT_SETTINGS, particleShape: 'crawler', particleCrawlerBuild: build, particleCrawl: 20 };
     const world = engine([[100, 100, 20, 0], [300, 300, 0, 20]], 400, 400, 8);
     const crawlers = new Crawlers();
@@ -233,6 +233,20 @@ test('Crawler: the snapshot has each build\'s joints; nothing acts past SOFT_MAX
   const crowded = { ...DEFAULT_SETTINGS, particleShape: 'crawler', particleCrawl: 20 };
   assert.equal(crawlersAct(crowded, SOFT_MAX_COUNT), true);
   assert.equal(crawlersAct(crowded, SOFT_MAX_COUNT + 1), false);
+  // `Thread` acts up to a lower count; another shape keeps the full count.
+  const thread = { ...crowded, particleCrawlerBuild: 'thread' };
+  assert.equal(crawlersAct(thread, THREAD_MAX_COUNT), true);
+  assert.equal(crawlersAct(thread, THREAD_MAX_COUNT + 1), false);
+  assert.equal(crawlersAct({ ...thread, particleShape: 'circle' }, SOFT_MAX_COUNT), true);
+});
+
+test('Thread: Thin twice as long, the same spacing, bend limit and discs', () => {
+  const thread = CRAWLER_BODIES.thread;
+  assert.equal(thread.joints - 1, 2 * (THIN_BODY.joints - 1));
+  assert.equal(thread.spacing, THIN_BODY.spacing);
+  assert.equal(thread.maxBend, THIN_BODY.maxBend);
+  assert.equal(thread.discs.length, thread.joints);
+  assert.ok(thread.discs.every(([, radius]) => radius === 0.25));
 });
 
 test('a dot put far away (a resize) starts its body anew, straight behind it', () => {

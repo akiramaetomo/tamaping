@@ -29,8 +29,9 @@ export function shapeEffectControls(ctx: CardContext, controls: ControlRegistry,
   const el = (definition: ControlDefinition) => ctx.define(definition);
   const shapeSelect = () => {
     const key = fxKey(card, 'Shape');
-    // `Crawler` (the dots only) has a body behind the head, which the
-    // physics lays, so a dots' shape reaches the physics too.
+    // `Crawler` has a body behind the head, which the physics side lays, so
+    // the shape reaches the physics too (on the Ball a look only, spec
+    // `Proposed: Crawler for the Ball's Shape`).
     return el(selectSetting<ParticleShape>({
       id: `${card}.shape`,
       card,
@@ -41,10 +42,10 @@ export function shapeEffectControls(ctx: CardContext, controls: ControlRegistry,
         ['star', 'Star'],
         ['fish', 'Fish'],
         ['sparkle', 'Sparkle'],
-        ...(card === 'particles' ? [['crawler', 'Crawler'] as [ParticleShape, string]] : []),
+        ['crawler', 'Crawler'],
       ],
       read: () => ctx.settings()[key],
-      onChange: (value) => ctx.update({ [key]: value as ParticleShape }, card === 'particles'),
+      onChange: (value) => ctx.update({ [key]: value as ParticleShape }),
     }));
   };
   const fxToggle = (

@@ -22,6 +22,7 @@ import {
   weightFromSlider,
 } from '../settingScales';
 import type { CardContext } from './cardContext';
+import { ballCrawlerRows } from './crawlerRows';
 import { fishSkinRows } from './fishSkinRows';
 import { shapeEffectControls } from './shapeEffects';
 import { skinRows } from './skinRows';
@@ -127,7 +128,10 @@ export function buildBallCard(ctx: CardContext, controls: ControlRegistry): HTML
   // A koi keeps its own colours, so the Ball's colour then shows in the
   // trail, the rays and the afterglow only.
   const ballColorSeen = () => {
-    const { ballShape, ballFishSkin, ballFxRays, ballFxTrail, ballFxAfterglow } = ctx.settings();
+    const { ballShape, ballFishSkin, ballCrawlerSkin, ballFxRays, ballFxTrail, ballFxAfterglow } = ctx.settings();
+    // A crawler keeps its skin's colours, except `Plain`; its effects do not
+    // apply.
+    if (ballShape === 'crawler') return ballCrawlerSkin === 'plain';
     return ballShape !== 'fish' || ballFishSkin === 'off' || ballFxRays || ballFxTrail || ballFxAfterglow;
   };
   const ballColor = el(selectSetting<BallPalette>({
@@ -157,6 +161,8 @@ export function buildBallCard(ctx: CardContext, controls: ControlRegistry): HTML
   // The fish's own `Skin`, `Plain` or one `Koi` coat, in place of the
   // round body's while `Shape` is `Fish`.
   const fishSkin = fishSkinRows(ctx, skin.rows, 'ball');
+  // `Crawler`: its own skins under `Shape`, its body's form in `Details`.
+  const crawler = ballCrawlerRows(ctx);
   const ballRim = el(toggleSetting({
     id: 'ball.rim',
     card: 'ball',
@@ -166,7 +172,8 @@ export function buildBallCard(ctx: CardContext, controls: ControlRegistry): HTML
     onChange: (checked) => ctx.update({ controlBallRimEnabled: checked }, false),
     // A drawn skin has its own glass rim and a koi has none, so the toggle
     // has no effect then.
-    enabled: () => !skin.skinDrawn() && !fishSkin.koiDrawn(),
+    // A crawler has no edge (the look the user chose for `Plain`).
+    enabled: () => !skin.skinDrawn() && !fishSkin.koiDrawn() && !crawler.crawler(),
   }));
   const shapeEffects = shapeEffectControls(ctx, controls, 'ball');
 
@@ -176,11 +183,13 @@ export function buildBallCard(ctx: CardContext, controls: ControlRegistry): HTML
     shapeEffects.shape,
     ...skin.rows,
     fishSkin.line,
+    crawler.line,
     ballSize,
     ballWeight,
     ballColor,
     shapeEffects.effects,
     createSettingsSection('ball.details', 'Details', [
+      crawler.details,
       createSettingsSubgroup('Motion', [ballMode, ballDamping]),
       // Folds like the effect groups: the rows show while `Weave` is on.
       createSettingsSubgroup(ballWeave, [ballWeaveAgility, ballWeaveSight, ballWeaveWalls], true),

@@ -14,11 +14,10 @@ import {
   PARTICLE_SHAPES,
   PARTICLE_SKIN_CHOICES,
   PARTICLE_SKIN_COLORS,
-  BODY_SHAPES,
+  BALL_SHAPES,
   FX_RANGES,
   SETTING_RANGES,
   type BallPalette,
-  type BodyShape,
   type DotpingSettings,
   type ParticlePalette,
   SHAPE_TURNS,
@@ -195,6 +194,11 @@ export const PRESET_TUNING_KEYS = [
   'ballSkinColor',
   'ballSkinGloss',
   'ballShape',
+  'ballCrawlerBuild',
+  'ballCrawlerSkin',
+  'ballCrawlerPattern',
+  'ballCrawlerSquirm',
+  'ballCrawlerWave',
   'ballShapeTurn',
   'ballShapeCurve',
   'ballShapeOpacity',
@@ -835,7 +839,14 @@ export function normalizePresetSettings(value: unknown): PresetSettings {
     // them load `Own colors`, gloss on: today's look.
     ballSkinColor: oneOf(source.ballSkinColor, PARTICLE_SKIN_COLORS) ?? base.ballSkinColor,
     ballSkinGloss: oneOf(source.ballSkinGloss, ['on', 'off'] as const) ?? base.ballSkinGloss,
-    ballShape: normalizeShape(source.ballShape) ?? base.ballShape,
+    // `Crawler` for the Ball (2026-12-25): presets from before it load the
+    // defaults, which change nothing while the shape is another.
+    ballShape: oneOf(source.ballShape, BALL_SHAPES) ?? base.ballShape,
+    ballCrawlerBuild: oneOf(source.ballCrawlerBuild, CRAWLER_BUILDS) ?? base.ballCrawlerBuild,
+    ballCrawlerSkin: oneOf(source.ballCrawlerSkin, CRAWLER_SKINS) ?? base.ballCrawlerSkin,
+    ballCrawlerPattern: oneOf(source.ballCrawlerPattern, CRAWLER_PATTERNS) ?? base.ballCrawlerPattern,
+    ballCrawlerSquirm: booleanValue(source.ballCrawlerSquirm, base.ballCrawlerSquirm),
+    ballCrawlerWave: oneOf(source.ballCrawlerWave, CRAWLER_WAVES) ?? base.ballCrawlerWave,
     ballShapeTurn: shapeTurnValue(source.ballShapeTurn, base.ballShapeTurn),
     ballShapeCurve: rangeValue(source.ballShapeCurve, base.ballShapeCurve, FX_RANGES.curve),
     ballShapeOpacity: rangeValue(source.ballShapeOpacity, base.ballShapeOpacity, FX_RANGES.ballShapeOpacity),
@@ -1001,9 +1012,6 @@ function normalizeBallPalette(value: unknown): BallPalette | null {
 }
 
 // `none` (removed in round 10) and unknown shapes fall back to the default.
-function normalizeShape(value: unknown): BodyShape | null {
-  return oneOf(value, BODY_SHAPES);
-}
 
 // A former `Sound Len.` as a `Release`: the old voice rose for 1 ms (or all
 // of a shorter length) and fell to silence for the rest, so the fall of an

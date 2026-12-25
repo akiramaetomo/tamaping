@@ -7,6 +7,12 @@
 
 // Every pair is looked at, as for the dots' `Weave`.
 export const SOFT_MAX_COUNT = 300;
+// `Thread` (twice `Thin`'s joints and length) acts up to a lower count: a
+// pair costs about four times as much (disc against disc), and twice as
+// many pairs lie near enough to touch. Headless on the PC at `Size` 10
+// (2026-12-25): 100 bodies 4.3 ms a step, as 300 `Thin` (4.0 ms); 150,
+// 7.6 ms; 300, 30 ms. Spec: `Proposed: one more, longer Build`, decision C.
+export const THREAD_MAX_COUNT = 100;
 // Seconds in which a pushed body gets back to its own motion: only the
 // difference from the own motion fades, so a swinging heading or a pulsing
 // speed shows in full and on time.
@@ -60,22 +66,33 @@ export const LONG_BODY: SoftBody = {
   maxBend: 0.5,
   discs: [...Array.from({ length: 16 }, (_, k) => [k * 2, 0.5] as const), [32, 0.45] as const],
 };
+// A body that is its head alone: what an app dot of any other shape is to
+// the crawl and the resistance (spec `Proposed: the soft creatures in the
+// app`).
+export const DOT_BODY: SoftBody = { joints: 1, spacing: JOINT_SPACING, maxBend: MAX_BEND, discs: [[0, 1]] };
+
 // The fourth build (2026-12-20), for the smooth parasite and the snake: the
 // long build at half the width, about 26 times as long as it is wide (an
 // `Anisakis` larva is about 24 to 40). The same joints, spacing and bend
 // limit, so it moves exactly as the long build; only the touch discs are
 // smaller, a quarter radius on every joint (they overlap, so the side is
 // smooth). Spec: `Proposed: step 2, a smooth parasite skin and a snake skin`.
-// A body that is its head alone: what an app dot of any other shape is to
-// the crawl and the resistance (spec `Proposed: the soft creatures in the
-// app`).
-export const DOT_BODY: SoftBody = { joints: 1, spacing: JOINT_SPACING, maxBend: MAX_BEND, discs: [[0, 1]] };
-
 export const THIN_BODY: SoftBody = {
   joints: 33,
   spacing: 0.4,
   maxBend: 0.5,
   discs: Array.from({ length: 33 }, (_, k) => [k, 0.25] as const),
+};
+// The fifth build (2026-12-25), `Thread`: the thin build twice as long,
+// about 52 times as long as it is wide (an earthworm or a long parasite).
+// The same spacing, bend limit and discs, so it moves as the thin build
+// over twice the length. Spec: `Proposed: one more, longer Build for the
+// crawlers`.
+export const THREAD_BODY: SoftBody = {
+  joints: 65,
+  spacing: 0.4,
+  maxBend: 0.5,
+  discs: Array.from({ length: 65 }, (_, k) => [k, 0.25] as const),
 };
 
 // Now and then a body turns hard, its path curling at `TURN_RADIUS`
@@ -359,6 +376,20 @@ export class SoftCrowd {
         this.followTo(i, fromX, fromY, this.x[i], this.y[i]);
       }
       this.lay(i, undulate, bodyWave, dt);
+    }
+  }
+
+  // Moves body `i`'s squirm and body-wave phases on by `distance` (px), as
+  // `drive` does for the distance crawled: for a head that something else
+  // moves (the Ball under `Crawler`), so it squirms as it goes and its body
+  // wave stands on the ground.
+  advance(i: number, distance: number, { undulate = 0, bodyWave = 0 }: SoftParams) {
+    if (!(distance > 0)) return;
+    const r = this.radius[i];
+    this.squirm[i] = (this.squirm[i] + (2 * Math.PI * distance) / (SQUIRM_STRIDE * r)) % (Math.PI * 2);
+    if (undulate > 0) {
+      const wave = bodyWave || swayWave(this.body, SWAY_DEEP);
+      this.swing[i] = (this.swing[i] + (2 * Math.PI * distance) / (wave * r)) % (Math.PI * 2);
     }
   }
 

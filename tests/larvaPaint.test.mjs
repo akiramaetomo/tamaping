@@ -35,3 +35,15 @@ test('the snake has a head wider than its neck, an even trunk and a tail taperin
 test('the larva keeps its width: the slender profile is unchanged by the new skins', () => {
   assert.ok(Math.abs(slenderWidth(0.5) - SLENDER_WIDTH) < 1e-9);
 });
+
+// `Thread` (twice `Thin`'s length) draws its ends at half the share
+// (`ENDS`), so they are as long in radii as on `Thin`.
+test('on Thread the ends keep Thin\'s length: half the share of a body twice as long', () => {
+  for (const u of [0, 0.01, 0.02, 0.03]) {
+    assert.ok(Math.abs(parasiteWidth(u / 2, 0.5) - parasiteWidth(u)) < 1e-9, `parasite head ${u}`);
+    assert.ok(Math.abs(parasiteWidth(1 - u / 2, 0.5) - parasiteWidth(1 - u)) < 1e-9, `parasite tail ${u}`);
+    assert.ok(Math.abs(snakeWidth(u / 2, 0.5) - snakeWidth(u)) < 1e-9, `snake head ${u}`);
+  }
+  for (const u of [0.02, 0.08, 0.14]) assert.ok(Math.abs(snakeWidth(1 - u / 2, 0.5) - snakeWidth(1 - u)) < 1e-9, `snake tail ${u}`);
+  assert.ok(Math.abs(snakeWidth(0.5, 0.5) - SLENDER_WIDTH) < 1e-9);
+});

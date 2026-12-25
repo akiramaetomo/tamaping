@@ -26,7 +26,7 @@ export type PlainColours = {
 // Seconds over which the "on top" marks come and go, so they never pop.
 const LIFT_EASE = 0.25;
 
-const FORMS: Record<CrawlerBuild, LarvaForm> = { stout: 'round', slender: 'slender', long: 'long', thin: 'thin' };
+const FORMS: Record<CrawlerBuild, LarvaForm> = { stout: 'round', slender: 'slender', long: 'long', thin: 'thin', thread: 'thread' };
 
 // A fixed draw per dot id, so a body keeps its shade while it lives.
 function idRandom(id: number, salt: number) {

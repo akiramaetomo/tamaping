@@ -106,3 +106,10 @@ test('the overlay names what steers the dots, and nothing by default', () => {
   assert.deepEqual(dotMotionDebugLines(on), ['dots weave=300deg/s,1.0s turn_time=0.50s keel=2.0/s']);
   assert.deepEqual(dotMotionDebugLines({ ...on, particleCount: 500, particleTurnTime: 0 }), ['dots weave=off(count>300)']);
 });
+
+test('the overlay says when Crawler Thread is past its lower count', () => {
+  const thread = { ...DEFAULT_SETTINGS, particleShape: 'crawler', particleCrawlerBuild: 'thread', particleCount: 100 };
+  assert.ok(dotMotionDebugLines(thread)[0].includes('crawler=thread:'));
+  assert.deepEqual(dotMotionDebugLines({ ...thread, particleCount: 101 }), ['dots crawler=off(count>100)']);
+  assert.ok(dotMotionDebugLines({ ...thread, particleCount: 101, particleCrawlerBuild: 'thin' })[0].includes('crawler=thin:'));
+});

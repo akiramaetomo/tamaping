@@ -180,7 +180,9 @@
         <li>The body follows the path the head took, like a rope, and cannot bend tighter than a limit. No setting.</li>
         <li><span class="gc"><b>Build</b></span> sets the body's length and width, in Sizes (Size is the head's radius):
           <code>Stout</code> about 3 long, <code>Slender</code> about 6, <code>Long</code> about 13,
-          <code>Thin</code> as long as <code>Long</code> and narrower.</li>
+          <code>Thin</code> as long as <code>Long</code> and narrower, <code>Thread</code> as narrow as <code>Thin</code> and
+          twice as long (about 26). <code>Thread</code> acts for up to 100 dots (the others up to 300); past that the
+          dots show as circles.</li>
         <li><span class="gc"><b>Squirm</b></span> draws a wave of contraction running along the body from tail to head:
           where it passes, the rings bunch closer and the body swells a little. One wave per about 2.3 Sizes crawled,
           so a faster crawler squirms faster. Drawing only: it does not change how the crawler moves.</li>
@@ -223,10 +225,11 @@
       <h3>The number of waves under <code>Body</code></h3>
       <ul>
         <li><code>One</code>: one long wave of fixed length (about 11.5 Sizes). On <code>Long</code> and <code>Thin</code> the
-          body holds about one wave; on <code>Slender</code>, only about half a wave. It swings widest: up to 2 Sizes to each side.</li>
+          body holds about one wave, on <code>Thread</code> about two; on <code>Slender</code>, only about half a wave. It swings widest: up to 2 Sizes to each side.</li>
         <li><code>Two</code>: two waves on the body, on every build. Shallow: about 0.3 Sizes to each side on <code>Slender</code>,
-          0.9 on <code>Long</code> and <code>Thin</code>.</li>
-        <li><code>Two deep</code>: two waves with tighter bends, so wider: about 0.4 and 1.2 Sizes.</li>
+          0.9 on <code>Long</code> and <code>Thin</code>, 2 (the most) on <code>Thread</code>.</li>
+        <li><code>Two deep</code>: two waves with tighter bends, so wider: about 0.4 and 1.2 Sizes. On <code>Thread</code>
+          the same as <code>Two</code>: its waves already swing the most.</li>
       </ul>
 
       <h2>3. Two crawlers meet: <span class="gb">Resistance</span></h2>
@@ -279,7 +282,7 @@
       <table>
         <tr><th>Setting</th><th>Group</th><th>What it does</th><th>Where</th></tr>
         <tr><td><code>Shape</code> <code>Crawler</code></td><td class="gc">C</td><td>Draws a long soft body behind each dot, lying on the path the dot took.</td><td>Particles, Shape</td></tr>
-        <tr><td><code>Build</code></td><td class="gc">C</td><td>The body's length and width: Stout (about 3 Sizes), Slender (6), Long (13), Thin (13, narrower).</td><td>Details, Crawler</td></tr>
+        <tr><td><code>Build</code></td><td class="gc">C</td><td>The body's length and width: Stout (about 3 Sizes), Slender (6), Long (13), Thin (13, narrower), Thread (26, as narrow as Thin; up to 100 dots).</td><td>Details, Crawler</td></tr>
         <tr><td><code>Skin</code>, <code>Pattern</code></td><td class="gc">C</td><td>Colours and markings: Plain (the dots' own <code>Color</code>, <code>Glow</code> and <code>Rim %</code>), Larva, Parasite, Snake (with Pattern Plain, Stripes, Blotches), Caterpillar.</td><td>under Shape</td></tr>
         <tr><td><code>Squirm</code></td><td class="gc">C</td><td>A wave of contraction runs from tail to head: the rings bunch and the body swells where it passes. Does not change the motion.</td><td>Details, Crawler</td></tr>
         <tr><td><code>Crawl</code></td><td class="ga">A</td><td>The head's own speed along its own heading, 0 to 200 px/s. After a knock from the Ball it returns in about half a second.</td><td>Details, Crawl</td></tr>

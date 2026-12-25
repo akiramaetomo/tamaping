@@ -2,7 +2,7 @@ import { AudioEngine } from '../audio/audioEngine';
 import { spinSoundDebugLines, spinSoundTuning } from '../audio/spinSound';
 import { pluckModeFromParams, workletAllowedFromParams } from '../audio/spinRetrigger';
 import { audioClockModeFromParams } from '../audio/steadyClock';
-import { dotMotionDebugLines } from './dotMotionDebug';
+import { ballCrawlerDebugLines, dotMotionDebugLines } from './dotMotionDebug';
 import { presetSwitchDebugLines, presetSwitchFromParams, presetSwitchRebuilds } from './presetSwitch';
 import {
   DEFAULT_AUDIO_OUTPUT,
@@ -2136,6 +2136,7 @@ export class DotpingApp {
       ...(particleSkin ? [`particle_skin=${particleSkin}`] : []),
       ...(fishSkin ? [`fish_skin=${fishSkin}`] : []),
       ...(ballFish ? [`ball_fish=${ballFish}`] : []),
+      ...ballCrawlerDebugLines(this.settings, this.renderer?.ballCrawlerCanvas ?? null),
       ...dotMotionDebugLines(this.settings),
       ...presetSwitchDebugLines(this.presetSwitch),
       ...spinSoundDebugLines(

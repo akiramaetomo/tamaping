@@ -118,7 +118,12 @@ import {
 // Then (2026-12-23, `feature/ball-card`) the Ball's koi: `ballFishSkin:
 // "off"`, `ballKoi: "kohaku"` after `particleKoi` (`Plain`: every preset as
 // before); with them removed the hash is the previous `c8dba25d...61fd614`.
-const GOLDEN_SHA256 = 'c0ae25bf5e06940ed3cb90792635127ab794b1bbf1db104e9b3498863901f79d';
+// Then (2026-12-25, `feature/ball-crawler`) `Crawler` for the Ball:
+// `ballCrawlerBuild`, `ballCrawlerSkin`, `ballCrawlerPattern`,
+// `ballCrawlerSquirm`, `ballCrawlerWave` after `ballShape` (no preset has a
+// Ball crawler: every preset as before); with them removed (Snap slots
+// included) the hash is the previous `c0ae25bf...901f79d`.
+const GOLDEN_SHA256 = '97918a60d957cd9833d00ff8684b424b9b5a74e163a1348a7912fed48c486c7a';
 
 export function presetGoldenText() {
   const lines = [JSON.stringify(presetFromSettings(DEFAULT_SETTINGS))];

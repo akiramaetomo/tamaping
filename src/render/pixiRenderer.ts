@@ -8,6 +8,7 @@ import {
 import { type BallSkin, type SkinPicture, ballSkinFor, destroyBallSkin } from './ballSkin';
 import { SPIN_BLUR_SHUTTER, spinBlurIndex } from './spinBlur';
 import { CrawlerLayer, type CrawlerLook, type PlainColours } from './crawlerLayer';
+import { BallCrawlerLayer } from './ballCrawlerLayer';
 import { FIXED_STEP_SECONDS } from '../sim/fixedStep';
 import { RAY_TEXTURE_RADIUS, rayTexture, redrawRayTexture } from './fxTextures';
 import {
@@ -195,6 +196,9 @@ export class PixiRenderer {
   // `Shape` `Crawler`: its look, or null for every other shape.
   private crawlerLook: CrawlerLook | null = null;
   private readonly crawlerLayer = new CrawlerLayer();
+  // The Ball's `Shape` `Crawler`: its look, or null for every other shape.
+  private ballCrawlerLook: CrawlerLook | null = null;
+  private readonly ballCrawler = new BallCrawlerLayer();
   private ballFx: MotionFx = NO_MOTION_FX;
   private spriteParticles: SpriteParticleLayer | null = null;
   private tableWidth = -1;
@@ -309,6 +313,7 @@ export class PixiRenderer {
       this.ballTrail,
       this.ballSkinView,
       this.ballKoi.view,
+      this.ballCrawler.view,
       this.control,
       this.ballSparkle,
       this.ballRays,
@@ -404,6 +409,7 @@ export class PixiRenderer {
     this.ballAfterglow?.destroy();
     this.spriteParticles?.destroy();
     this.crawlerLayer.destroy();
+    this.ballCrawler.destroy();
     this.ballKoi.destroy();
     this.ballRays?.texture.destroy(true);
     this.ballSparkle?.texture.destroy(true);
@@ -568,6 +574,17 @@ export class PixiRenderer {
     this.crawlerLook = look;
   }
 
+  // The Ball's `Shape` `Crawler` look, or null while the Ball has another
+  // shape.
+  setBallCrawlerLook(look: CrawlerLook | null) {
+    this.ballCrawlerLook = look;
+  }
+
+  // For the debug overlay: the Ball crawler's canvas (`640x384`), or null.
+  get ballCrawlerCanvas() {
+    return this.ballCrawler.canvasSize;
+  }
+
   // For the debug overlay: whether crawlers are drawn this frame.
   get crawlersDrawn() {
     return this.crawlerLayer.view.visible;
@@ -681,11 +698,16 @@ export class PixiRenderer {
     }
     this.ballSkinView.visible = false;
     this.ballKoi.hide();
+    this.ballCrawler.hide();
     if (!ball.visible) {
       this.ballTrailHistory.clear();
       this.ballTrail.clear();
       this.setBallAfterglow(null, 0, 0);
       this.gripRingFade = 0;
+      return;
+    }
+
+    if (this.drawBallCrawler(snapshot)) {
       return;
     }
 
@@ -850,6 +872,29 @@ export class PixiRenderer {
       this.ballRays.tint = style.highlight;
       this.ballRays.alpha = rayAlpha(factor);
     }
+  }
+
+  // The Ball's `Shape` `Crawler`: its body in place of the Ball's shape, with
+  // the grip ring; the trail, afterglow and rays do not apply. False while
+  // the Ball has another shape.
+  private drawBallCrawler(snapshot: WorldSnapshot) {
+    if (!this.ballCrawlerLook || !snapshot.ballCrawler) return false;
+    const ball = snapshot.controlBall;
+    this.ballTrailHistory.clear();
+    this.ballTrail.clear();
+    this.setBallAfterglow(null, 0, 0);
+    this.ballCrawler.draw(
+      snapshot.ballCrawler,
+      snapshot.width,
+      snapshot.height,
+      this.app.stage.scale.x * this.app.renderer.resolution,
+      this.ballCrawlerLook,
+      bodyAlpha(1, this.ballFx.opacity, USUAL_OPACITY.ball),
+      ballStyle(this.ballPalette).fill,
+      ball.radius * 1.5 + 4,
+    );
+    this.drawGripRing(ball, snapshot.gripRing, performance.now());
+    return true;
   }
 
   // The skin in place of the flat round Ball. The pattern always shows the

@@ -8,6 +8,7 @@ import {
 } from './ballWeave';
 import { swerveRateFromStrength, swerveVelocity } from './ballSwerve';
 import { DOT_WEAVE_MAX_COUNT, DotWeave } from './dotWeave';
+import { BallCrawler, type BallHead } from './ballCrawler';
 import { Crawlers, type CrawlerScene, type CrawlersSnapshot } from './crawlers';
 import { FACING_MIN_SPEED, Facing, keelVelocity } from './facing';
 import { motorWallStep, pressMassScale, wallFrictionBounce, wallPressDecel, wallPressSpin } from './wallFriction';
@@ -165,8 +166,10 @@ export type WorldSnapshot = {
   particleRadiusMax: number;
   collisionMode: CollisionMode;
   // `Shape` `Crawler`: the bodies behind the heads (`crawlers.ts`); left out
-  // when the shape is another or the count is past `SOFT_MAX_COUNT`.
+  // when the shape is another or the count is past `crawlerMaxCount`.
   crawlers?: CrawlersSnapshot;
+  // The Ball's `Shape` `Crawler`: its one body (`ballCrawler.ts`).
+  ballCrawler?: CrawlersSnapshot;
   // The grip ring round a held Ball (`Spin & Flick`, `Twist`): its radius,
   // and whether a second finger is turning the Ball.
   gripRing?: { radius: number; turning: boolean };
@@ -282,6 +285,7 @@ export class DotpingPhysicsWorld {
   // The dots' `Weave`; null while it is off.
   private dotWeave: DotWeave | null = null;
   private readonly crawlers = new Crawlers();
+  private readonly ballCrawler = new BallCrawler();
   private weaveWallTurn: WallTurn | null = null;
   private weaveLastSpeed = 0;
   private pointerX = 0;
@@ -575,6 +579,7 @@ export class DotpingPhysicsWorld {
     }
     this.guardPhysicalEntry();
     this.crawlers.restart(this.crawlerScene());
+    this.ballCrawler.restart();
   }
 
   // Same jittered-grid scatter that a freshly built scene starts with.
@@ -726,6 +731,7 @@ export class DotpingPhysicsWorld {
     this.containControlBall();
     this.containParticles();
     this.crawlers.after(dt, this.crawlerScene());
+    this.ballCrawler.after(dt, this.settings, this.ballHead(), this.controlBallPresent);
     const impacts = this.collectImpacts(ballEnd !== null);
     if (ballEnd) {
       for (const hit of ballEnd.wallHits) {
@@ -1087,6 +1093,12 @@ export class DotpingPhysicsWorld {
   }
 
   // Particles in ID order, so each dot keeps its colour and drawing order.
+  private ballHead(): BallHead {
+    const { x, y } = this.controlBall.translation();
+    const velocity = this.controlBall.linvel();
+    return { x, y, vx: velocity.x, vy: velocity.y, radius: this.settings.controlBallRadius };
+  }
+
   // Resting dots are included at their hosts with `visible: false`.
   snapshot(): WorldSnapshot {
     const gripRing = this.hand.ring(this.handScene());
@@ -1130,6 +1142,7 @@ export class DotpingPhysicsWorld {
     const controlPosition = this.controlBall.translation();
     const controlVelocity = this.controlBall.linvel();
     const crawlers = this.crawlers.snapshot(this.settings);
+    const ballCrawler = this.ballCrawler.snapshot(this.settings, this.ballHead(), this.controlBallPresent);
     return {
       width: this.widthValue,
       height: this.heightValue,
@@ -1148,6 +1161,7 @@ export class DotpingPhysicsWorld {
       particleRadiusMax: this.radiusRange.max,
       collisionMode: this.settings.collisionMode,
       ...(crawlers ? { crawlers } : {}),
+      ...(ballCrawler ? { ballCrawler } : {}),
       ...(gripRing ? { gripRing } : {}),
     };
   }
@@ -1196,6 +1210,7 @@ export class DotpingPhysicsWorld {
     this.syncControlBallPresence();
     if (!preserved) {
       this.crawlers.restart(this.crawlerScene());
+      this.ballCrawler.restart();
     }
     this.particleDiagnostics = this.measureParticles(0);
   }

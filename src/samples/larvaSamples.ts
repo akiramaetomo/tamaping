@@ -182,7 +182,7 @@ const refresh: Array<() => void> = [];
 const ENGLISH: Record<string, string> = {
   抵抗: 'Resistance', '抵抗:なし': 'Off', '抵抗:頭だけ': 'Head', '抵抗:全身': 'Whole body',
   上の印: 'Top mark', '上の印:なし': 'None', '上の印:影': 'Shadow', '上の印:影＋少し大きく': 'Shadow, larger',
-  体形: 'Build', '体形:ずんぐり': 'Stout', '体形:細長い': 'Slender', '体形:長い': 'Long', '体形:細い': 'Thin',
+  体形: 'Build', '体形:ずんぐり': 'Stout', '体形:細長い': 'Slender', '体形:長い': 'Long', '体形:細い': 'Thin', '体形:糸状': 'Thread',
   皮膚: 'Skin', '皮膚:幼虫': 'Larva', '皮膚:寄生虫': 'Parasite', '皮膚:蛇': 'Snake', '皮膚:青虫': 'Caterpillar',
   模様: 'Pattern', '模様:無地': 'Plain', '模様:縞': 'Stripes', '模様:斑': 'Blotches',
   ゆらぎ: 'Wander', 'ゆらぎ:あり': 'Normal', 'ゆらぎ:少なく': 'Low',
@@ -256,7 +256,7 @@ row('上の印', ([['none', 'なし'], ['shadow', '影'], ['grow', '影＋少し
     drawClose();
   },
 })));
-row('体形', ([['round', 'ずんぐり'], ['slender', '細長い'], ['long', '長い'], ['thin', '細い（新）']] as const).map(([form, label]) => ({
+row('体形', ([['round', 'ずんぐり'], ['slender', '細長い'], ['long', '長い'], ['thin', '細い'], ['thread', '糸状（新）']] as const).map(([form, label]) => ({
   label,
   on: () => state.form === form,
   pick: () => {
@@ -336,7 +336,7 @@ row('', [
 const close = document.querySelector<HTMLCanvasElement>('#close')!;
 const closeCtx = close.getContext('2d')!;
 // Radius in the close up: the slender body is longer, so drawn smaller.
-const CLOSE_RADIUS = { round: 26, slender: 20, long: 12, thin: 12 };
+const CLOSE_RADIUS = { round: 26, slender: 20, long: 12, thin: 12, thread: 7 };
 // Lays body `i` from its head at (x, y), heading `angle`; joint `k` bends
 // by `bend(k)` against the one before.
 function pose(crowd: SoftCrowd, i: number, x: number, y: number, angle: number, bend: (k: number) => number) {

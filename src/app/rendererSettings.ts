@@ -30,8 +30,11 @@ export function applyRendererSettings(
   renderer.setCrawlerLook(settings.particleShape === 'crawler'
     ? { skin: settings.particleCrawlerSkin, pattern: settings.particleCrawlerPattern, squirm: settings.particleCrawlerSquirm }
     : null);
+  renderer.setBallCrawlerLook(settings.ballShape === 'crawler'
+    ? { skin: settings.ballCrawlerSkin, pattern: settings.ballCrawlerPattern, squirm: settings.ballCrawlerSquirm }
+    : null);
   renderer.setParticleFx({
-    // `Crawler` draws its own bodies; past `SOFT_MAX_COUNT` the dots show as
+    // `Crawler` draws its own bodies; past `crawlerMaxCount` the dots show as
     // circles.
     shape: settings.particleShape === 'crawler' ? 'circle' : settings.particleShape,
     shapeTurn: settings.particleShapeTurn,
@@ -48,7 +51,8 @@ export function applyRendererSettings(
     afterglowLength: settings.particleFxAfterglowLength,
   });
   renderer.setBallFx({
-    shape: settings.ballShape,
+    // `Crawler` draws its own body (`ballCrawlerLayer.ts`).
+    shape: settings.ballShape === 'crawler' ? 'circle' : settings.ballShape,
     shapeTurn: settings.ballShapeTurn,
     shapeCurve: settings.ballShapeCurve,
     opacity: settings.ballShapeOpacity,

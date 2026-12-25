@@ -279,7 +279,7 @@ row('', '', ([['red', 'Red'], ['green', 'Green'], ['rainbow', 'Rainbow']] as con
 row('Bright', 'app', [pick('bright', 0, '0x'), pick('bright', 10, '10x'), pick('bright', 100, '100x')]);
 row('Rim %', 'app', [pick('rim', 100, '100%'), pick('rim', 50, '50%'), pick('rim', 25, '25%')]);
 row('体形', 'Build', ([
-  ['round', 'ずんぐり', 'Stout'], ['slender', '細長い', 'Slender'], ['long', '長い', 'Long'], ['thin', '細い', 'Thin'],
+  ['round', 'ずんぐり', 'Stout'], ['slender', '細長い', 'Slender'], ['long', '長い', 'Long'], ['thin', '細い', 'Thin'], ['thread', '糸状', 'Thread'],
 ] as const).map(([value, japanese, english]) => pick('form', value, japanese, english, restart)));
 row('速さ', 'Crawl', [
   pick('fast', false, `${CRAWL}`, 'px/s', restart),

@@ -75,6 +75,15 @@ const BALL_KOI_SCENE_SETTINGS = {
   ballFishSkin: 'koi',
   controlBallRadius: 40,
 } as const satisfies Partial<DotpingSettings>;
+// `?fx=ballcrawler`: the Ball as a slender larva among the default crowd,
+// small enough that its body fits a phone screen (spec `Proposed: Crawler
+// for the Ball's Shape`). Build and skin are chosen on the Ball card.
+const BALL_CRAWLER_SCENE_SETTINGS = {
+  ballShape: 'crawler',
+  ballCrawlerBuild: 'slender',
+  ballCrawlerSkin: 'larva',
+  controlBallRadius: 30,
+} as const satisfies Partial<DotpingSettings>;
 // `?fx=crawler`: a crowd of larvae that crawl and lie on each other, for
 // judging `Shape` `Crawler`, `Crawl` and `Resistance` (spec `Proposed: the
 // soft creatures in the app`). No Ball until the screen is touched; dots
@@ -243,6 +252,10 @@ export function settingsFromUrl(defaults: DotpingSettings, search: string): Dotp
 
   if (fx.includes('ballkoi')) {
     Object.assign(settings, BALL_KOI_SCENE_SETTINGS);
+  }
+
+  if (fx.includes('ballcrawler')) {
+    Object.assign(settings, BALL_CRAWLER_SCENE_SETTINGS);
   }
 
   if (fx.includes('crawler')) {

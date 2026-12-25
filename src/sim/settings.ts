@@ -109,14 +109,17 @@ export const FISH_SKINS: readonly FishSkin[] = ['off', 'koi'];
 export type BodyShape = 'circle' | 'star' | 'fish' | 'sparkle';
 export const BODY_SHAPES: readonly BodyShape[] = ['circle', 'star', 'fish', 'sparkle'];
 // The dots' `Shape` adds `crawler`: a long soft body drawn along the head's
-// path (spec `Proposed: the soft creatures in the app`). The Ball has no
-// body behind it, so it keeps `BodyShape`.
+// path (spec `Proposed: the soft creatures in the app`). The Ball's `Shape`
+// adds it too, as a look only: the Ball is the head of one big crawler (spec
+// `Proposed: Crawler for the Ball's Shape`).
 export type ParticleShape = BodyShape | 'crawler';
 export const PARTICLE_SHAPES: readonly ParticleShape[] = [...BODY_SHAPES, 'crawler'];
+export type BallShape = ParticleShape;
+export const BALL_SHAPES: readonly BallShape[] = PARTICLE_SHAPES;
 // Under `Crawler`: `Build` (length and width), `Skin`, the snake's
 // `Pattern`. Look only.
-export type CrawlerBuild = 'stout' | 'slender' | 'long' | 'thin';
-export const CRAWLER_BUILDS: readonly CrawlerBuild[] = ['stout', 'slender', 'long', 'thin'];
+export type CrawlerBuild = 'stout' | 'slender' | 'long' | 'thin' | 'thread';
+export const CRAWLER_BUILDS: readonly CrawlerBuild[] = ['stout', 'slender', 'long', 'thin', 'thread'];
 // `plain`: the body in the dot's own colour, as `Circle` is for the dots.
 export type CrawlerSkin = 'plain' | 'larva' | 'parasite' | 'snake' | 'caterpillar';
 export const CRAWLER_SKINS: readonly CrawlerSkin[] = ['plain', 'larva', 'parasite', 'snake', 'caterpillar'];
@@ -308,7 +311,14 @@ export type DotpingSettings = {
   // at the head or along the whole drawn body; `Independent overlap` only.
   // In presets.
   particleResistance: DotResistance;
-  ballShape: BodyShape;
+  ballShape: BallShape;
+  // Under the Ball's `Shape` `Crawler` (look only), as the dots' keys. In
+  // presets.
+  ballCrawlerBuild: CrawlerBuild;
+  ballCrawlerSkin: CrawlerSkin;
+  ballCrawlerPattern: CrawlerPattern;
+  ballCrawlerSquirm: boolean;
+  ballCrawlerWave: CrawlerWave;
   // See ShapeTurn. Older presets stored a boolean (true = motion).
   particleShapeTurn: ShapeTurn;
   // `Turn time`: about how many seconds a half turn takes a dot's shape with
@@ -561,6 +571,11 @@ export const DEFAULT_SETTINGS: DotpingSettings = {
   particleCrawlPulse: false,
   particleResistance: 'off',
   ballShape: 'circle',
+  ballCrawlerBuild: 'slender',
+  ballCrawlerSkin: 'larva',
+  ballCrawlerPattern: 'plain',
+  ballCrawlerSquirm: true,
+  ballCrawlerWave: 'off',
   particleShapeTurn: 'motion',
   particleTurnTime: 0,
   particleKeel: 0,

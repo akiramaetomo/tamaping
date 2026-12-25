@@ -23,8 +23,10 @@ import {
   SLENDER_BODY,
   SOFT_MAX_COUNT,
   STOUT_BODY,
+  THREAD_MAX_COUNT,
   SoftCrowd,
   THIN_BODY,
+  THREAD_BODY,
   PULSE_DEPTH,
   SWAY_ANGLE,
   SWAY_DEEP,
@@ -45,6 +47,7 @@ export const CRAWLER_BODIES: Record<CrawlerBuild, SoftBody> = {
   slender: SLENDER_BODY,
   long: LONG_BODY,
   thin: THIN_BODY,
+  thread: THREAD_BODY,
 };
 
 // What `Crawlers` needs of a physics body (Rapier's or the TS engine's).
@@ -78,9 +81,15 @@ export type CrawlersSnapshot = {
   build: CrawlerBuild;
 };
 
+// The most dots the rules act for: `SOFT_MAX_COUNT`, or `THREAD_MAX_COUNT`
+// while the dots are `Crawler` `Thread`.
+export function crawlerMaxCount(settings: DotpingSettings) {
+  return settings.particleShape === 'crawler' && settings.particleCrawlerBuild === 'thread' ? THREAD_MAX_COUNT : SOFT_MAX_COUNT;
+}
+
 // Whether anything here acts for these settings and this many dots.
 export function crawlersAct(settings: DotpingSettings, count: number) {
-  if (count <= 0 || count > SOFT_MAX_COUNT) return false;
+  if (count <= 0 || count > crawlerMaxCount(settings)) return false;
   return settings.particleShape === 'crawler' || settings.particleCrawl > 0 || resistanceActs(settings);
 }
 

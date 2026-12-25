@@ -299,7 +299,8 @@ const BALL_CARD_PROBE = `(() => {
   const card = document.querySelector('.hud__group--ball');
   const section = card.querySelector('[data-section="ball.details"]');
   const visible = (element) => element.getClientRects().length > 0;
-  const groups = [...section.querySelectorAll('.hud__subgroup')];
+  // The Crawler group (shown only for Crawler) comes first; not counted.
+  const groups = [...section.querySelectorAll('.hud__subgroup')].filter((group) => !group.closest('.hud__crawler'));
   const rows = (group) => [...group.querySelector('.hud__subgroup-body').children]
     .filter(visible).map((row) => row.querySelector('label, span')?.textContent ?? row.textContent);
   const effectRow = card.querySelector(':scope > .hud__effect-toggles');
@@ -324,7 +325,7 @@ const BALL_CARD_PROBE = `(() => {
 
 const BALL_FX_TOGGLE = {
   main: `document.querySelector('.hud__group--ball > .hud__effect-toggles input')`,
-  heading: `document.querySelectorAll('[data-section="ball.details"] .hud__subgroup')[4].querySelector('.hud__subgroup-title input')`,
+  heading: `[...document.querySelectorAll('[data-section="ball.details"] .hud__subgroup')].filter((group) => !group.closest('.hud__crawler'))[4].querySelector('.hud__subgroup-title input')`,
 };
 
 async function runSettingsCards(page, url) {
@@ -366,7 +367,7 @@ async function runSettingsCards(page, url) {
   // `Weave` folds like the effect groups: its toggle heads the group and
   // its rows show only while it is on.
   const weaveProbe = `(() => {
-    const group = document.querySelectorAll('[data-section="ball.details"] .hud__subgroup')[1];
+    const group = [...document.querySelectorAll('[data-section="ball.details"] .hud__subgroup')].filter((group) => !group.closest('.hud__crawler'))[1];
     const rows = [...group.querySelector('.hud__subgroup-body').children];
     const row = (name) => rows.find((item) => item.textContent.trim().startsWith(name));
     const input = (name) => row(name).querySelector('input');
@@ -383,7 +384,7 @@ async function runSettingsCards(page, url) {
   check('Ball card: Weave is off by default and hides Agility, Sight and Walls',
     !weave.weave && weave.shown.length === 0 && weave.walls
       && weave.agility === '50' && weave.sight === '50', JSON.stringify(weave));
-  const weaveToggle = `document.querySelectorAll('[data-section="ball.details"] .hud__subgroup')[1]
+  const weaveToggle = `[...document.querySelectorAll('[data-section="ball.details"] .hud__subgroup')].filter((group) => !group.closest('.hud__crawler'))[1]
     .querySelector('.hud__subgroup-title input').click()`;
   await page.evaluate(weaveToggle);
   weave = await page.evaluate(weaveProbe);
@@ -392,7 +393,7 @@ async function runSettingsCards(page, url) {
   await page.evaluate(weaveToggle);
   check('Ball card: Circle shows Turn', card.shapeRows.join() === 'Turn', card.shapeRows.join());
   const shapeTurn = await page.evaluate(`(() => {
-    const select = document.querySelectorAll('[data-section="ball.details"] .hud__subgroup')[3]
+    const select = [...document.querySelectorAll('[data-section="ball.details"] .hud__subgroup')].filter((group) => !group.closest('.hud__crawler'))[3]
       .querySelector('.hud__subgroup-body select');
     return { value: select.value, disabled: select.disabled, options: [...select.options].map((o) => o.value).join() };
   })()`);
@@ -2028,7 +2029,8 @@ const SPIN_CARD_PROBE = `(() => {
     title: spin?.querySelector('.hud__group-title')?.textContent,
     pin: Boolean(spin?.querySelector('.hud__group-title-action')),
     groups: subgroups('.hud__group--spin .hud__subgroup'),
-    ballMotion: subgroups('[data-section="ball.details"] .hud__subgroup')[0]?.rows ?? [],
+    ballMotion: subgroups('[data-section="ball.details"] .hud__subgroup')
+      .find((group) => group.title === 'Motion')?.rows ?? [],
     // The Crawler group (shown only for Crawler) comes before Motion.
     particleMotion: subgroups('[data-section="particles.details"] .hud__subgroup')
       .find((group) => group.title === 'Motion')?.rows ?? [],
@@ -2392,7 +2394,89 @@ async function checkBallSkinRows(page, label) {
   check(`${label}: Ball Skin back to Plain, Own colors, gloss on`,
     back.overlay === '' && back.color.value === 'own' && back.gloss.checked, JSON.stringify(back));
   await checkBallKoiRows(page, label);
+  await checkBallCrawlerRows(page, label);
   await page.evaluate(`document.querySelector('.hud__tab[data-tab="spin"]').click()`);
+}
+
+// The Ball's `Shape` `Crawler` (spec `Proposed: Crawler for the Ball's
+// Shape`): `Skin` and `Pattern` under `Shape`, `Build`, `Squirm`, `Body wave`
+// first in `Details`; `Turn`, the effects and `Rim` greyed; `Color` only
+// under `Plain`; the overlay names it with its canvas.
+const BALL_CRAWLER_PROBE = `(() => {
+  const card = document.querySelector('.hud__group--ball');
+  const shown = (element) => Boolean(element) && element.getClientRects().length > 0;
+  const details = card.querySelector('[data-section="ball.details"]');
+  if (details && 'open' in details) details.open = true;
+  const line = card.querySelector(':scope > .hud__crawler');
+  const body = card.querySelector('.hud__crawler--details');
+  const rows = [line, body].filter(Boolean).flatMap((block) => [...block.querySelectorAll('.hud__control, .hud__toggle')]);
+  const nameOf = (row) => (row.querySelector('span')?.textContent ?? row.textContent).trim();
+  const named = (name) => [...card.querySelectorAll('.hud__control, .hud__toggle')]
+    .find((item) => nameOf(item).startsWith(name));
+  const off = (name) => named(name)?.querySelector('select, input')?.disabled ?? null;
+  const effects = [...card.querySelectorAll(':scope > .hud__effect-toggles .hud__toggle input')];
+  return {
+    line: shown(line),
+    body: shown(body),
+    bodyFirst: body ? body.parentElement.firstElementChild === body : null,
+    marbles: shown(card.querySelector(':scope > .hud__skin-main')),
+    rows: rows.filter(shown).map(nameOf).join(),
+    oneLine: rows.filter(shown).every((row) => row.getBoundingClientRect().height < 48),
+    turn: off('Turn'),
+    effects: effects.map((input) => input.disabled).join(),
+    rim: [...card.querySelectorAll('[data-section="ball.details"] .hud__toggle')]
+      .find((row) => row.textContent.trim() === 'Rim')?.querySelector('input')?.disabled ?? null,
+    color: off('Color'),
+    wave: off('Body wave'),
+    help: shown(body?.querySelector('.hud__help-link')),
+    scrollWidth: document.documentElement.scrollWidth - innerWidth,
+    overlay: (document.querySelector('.debug')?.textContent ?? '')
+      .split('\\n').filter((text) => text.startsWith('ball_crawler=')).join(),
+  };
+})()`;
+
+async function checkBallCrawlerRows(page, label) {
+  const card = '.hud__group--ball';
+  const probe = async () => {
+    await sleep(600);
+    return page.evaluate(BALL_CRAWLER_PROBE);
+  };
+  const select = (selector, value) => page.evaluate(`(() => {
+    const select = ${selector};
+    select.value = '${value}';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const shape = (value) => select(`[...document.querySelectorAll('${card} > .hud__control--select')]
+    .find((row) => row.textContent.startsWith('Shape')).querySelector('select')`, value);
+  const pick = (name, value) => select(`[...document.querySelectorAll('${card} .hud__control')]
+    .find((item) => (item.querySelector('span')?.textContent ?? '').startsWith('${name}')).querySelector('select')`, value);
+  const skin = (value) => select(`document.querySelector('${card} > .hud__crawler select')`, value);
+  const circle = await probe();
+  await shape('crawler');
+  const larva = await probe();
+  await skin('plain');
+  const plain = await probe();
+  await skin('larva');
+  await pick('Body wave', 'one');
+  const waved = await probe();
+  await pick('Build', 'stout');
+  const stout = await probe();
+  await pick('Build', 'slender');
+  await pick('Body wave', 'off');
+  await shape('circle');
+  const back = await probe();
+  check(`${label}: the Ball's Crawler: Skin and Pattern under Shape, Build, Squirm and Body wave first in Details on one line; Turn, effects and Rim greyed; Color under Plain only; the overlay names it`,
+    !circle.line && !circle.body && circle.marbles && circle.overlay === ''
+      && larva.line && larva.body && larva.bodyFirst && !larva.marbles && larva.help
+      && larva.rows === 'Skin,Pattern · snake only,Build,Squirm,Body wave' && larva.oneLine
+      && larva.turn === true && larva.effects === 'true,true,true' && larva.rim === true && larva.color === true
+      && /^ball_crawler=slender:larva canvas=\d+x\d+$/.test(larva.overlay)
+      && plain.color === false && plain.overlay.startsWith('ball_crawler=slender:plain')
+      && waved.overlay.startsWith('ball_crawler=slender:larva:wave=one') && waved.wave === false
+      && stout.rows.endsWith('Body wave · n/a') && stout.wave === true && !stout.overlay.includes(':wave=')
+      && [larva, plain, waved, stout].every((probe) => probe.oneLine && probe.scrollWidth <= 0)
+      && !back.line && back.marbles && back.overlay === '',
+    JSON.stringify({ circle, larva, plain, waved, stout, back }));
 }
 
 // The Ball card's `Skin` while `Shape` is `Fish`: `Plain` or one `Koi`

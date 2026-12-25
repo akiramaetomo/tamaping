@@ -8,7 +8,7 @@ import {
   type DotResistance,
 } from '../../sim/settings';
 import { bodyWaveActs, swayChoice, swayChoicePatch, type SwayChoice } from '../../sim/crawlers';
-import { SOFT_MAX_COUNT } from '../../sim/softCrowd';
+import { crawlerMaxCount } from '../../sim/crawlers';
 import type { ControlDefinition } from '../controlRegistry';
 import { createSettingsSubgroup, createTextSelect } from '../controls';
 import { rangeSetting, selectSetting, syncSelectValue, toggleSetting } from '../settingControls';
@@ -39,8 +39,9 @@ function helpLink() {
 export function crawlerRows(ctx: CardContext) {
   const el = (definition: ControlDefinition) => ctx.define(definition);
   const crawler = () => ctx.settings().particleShape === 'crawler';
-  const fits = () => ctx.settings().particleCount <= SOFT_MAX_COUNT;
-  const countNote = () => (fits() ? null : `Count up to ${SOFT_MAX_COUNT}`);
+  // Up to 300 dots, 100 on `Thread` (`crawlerMaxCount`).
+  const fits = () => ctx.settings().particleCount <= crawlerMaxCount(ctx.settings());
+  const countNote = () => (fits() ? null : `Count up to ${crawlerMaxCount(ctx.settings())}`);
 
   const build = selectSetting<CrawlerBuild>({
     id: 'particles.crawlerBuild',
@@ -52,6 +53,7 @@ export function crawlerRows(ctx: CardContext) {
       ['slender', 'Slender'],
       ['long', 'Long'],
       ['thin', 'Thin'],
+      ['thread', 'Thread'],
     ],
     read: () => ctx.settings().particleCrawlerBuild,
     onChange: (value) => ctx.update({ particleCrawlerBuild: value as CrawlerBuild }),
@@ -264,4 +266,108 @@ function swayRow(ctx: CardContext, fits: () => boolean, countNote: () => string 
       return { element: control.wrap, sync };
     },
   };
+}
+
+// The Ball's `Shape` `Crawler` (spec `Proposed: Crawler for the Ball's
+// Shape`), a look only: under `Shape` the `Skin` and the snake's `Pattern`,
+// as on the Particles card; first in `Details`, headed by the help link,
+// `Build`, `Squirm` and `Body wave` (the Ball has no `Crawl`, so the body
+// wave has a row of its own; `n/a` on `Stout`).
+export function ballCrawlerRows(ctx: CardContext) {
+  const el = (definition: ControlDefinition) => ctx.define(definition);
+  const crawler = () => ctx.settings().ballShape === 'crawler';
+  const hiding = (definition: ControlDefinition, block: HTMLElement) => el({
+    ...definition,
+    create: (label, changed) => {
+      const row = definition.create(label, changed);
+      const sync = () => {
+        row.sync();
+        if (label === null) block.hidden = !crawler();
+      };
+      sync();
+      return { ...row, sync };
+    },
+  });
+
+  const skinRow = selectSetting<CrawlerSkin>({
+    id: 'ball.crawlerSkin',
+    card: 'ball',
+    label: 'Skin',
+    panelLabel: 'Ball crawler skin',
+    options: [
+      ['plain', 'Plain'],
+      ['larva', 'Larva'],
+      ['parasite', 'Parasite'],
+      ['snake', 'Snake'],
+      ['caterpillar', 'Caterpillar'],
+    ],
+    read: () => ctx.settings().ballCrawlerSkin,
+    onChange: (value) => ctx.update({ ballCrawlerSkin: value as CrawlerSkin }, false),
+    enabled: crawler,
+  });
+  const pattern = el(selectSetting<CrawlerPattern>({
+    id: 'ball.crawlerPattern',
+    card: 'ball',
+    label: 'Pattern',
+    panelLabel: 'Ball crawler pattern',
+    options: [
+      ['plain', 'Plain'],
+      ['stripes', 'Stripes'],
+      ['blotches', 'Blotches'],
+    ],
+    read: () => ctx.settings().ballCrawlerPattern,
+    onChange: (value) => ctx.update({ ballCrawlerPattern: value as CrawlerPattern }, false),
+    enabled: () => crawler() && ctx.settings().ballCrawlerSkin === 'snake',
+    note: () => (ctx.settings().ballCrawlerSkin === 'snake' ? null : 'snake only'),
+  }));
+  const build = selectSetting<CrawlerBuild>({
+    id: 'ball.crawlerBuild',
+    card: 'ball',
+    label: 'Build',
+    panelLabel: 'Ball crawler build',
+    options: [
+      ['stout', 'Stout'],
+      ['slender', 'Slender'],
+      ['long', 'Long'],
+      ['thin', 'Thin'],
+      ['thread', 'Thread'],
+    ],
+    read: () => ctx.settings().ballCrawlerBuild,
+    onChange: (value) => ctx.update({ ballCrawlerBuild: value as CrawlerBuild }),
+    note: () => (crawler() ? null : 'crawler only'),
+  });
+  const squirm = el(toggleSetting({
+    id: 'ball.crawlerSquirm',
+    card: 'ball',
+    label: 'Squirm',
+    panelLabel: 'Ball crawler squirm',
+    read: () => ctx.settings().ballCrawlerSquirm,
+    onChange: (checked) => ctx.update({ ballCrawlerSquirm: checked }, false),
+    enabled: crawler,
+  }));
+  const wave = el(selectSetting<CrawlerWave>({
+    id: 'ball.crawlerWave',
+    card: 'ball',
+    label: 'Body wave',
+    panelLabel: 'Ball crawler body wave',
+    options: [
+      ['off', 'Off'],
+      ['one', 'One'],
+      ['two', 'Two'],
+      ['twoDeep', 'Two deep'],
+    ],
+    read: () => ctx.settings().ballCrawlerWave,
+    onChange: (value) => ctx.update({ ballCrawlerWave: value as CrawlerWave }),
+    enabled: () => crawler() && ctx.settings().ballCrawlerBuild !== 'stout',
+    note: () => (ctx.settings().ballCrawlerBuild === 'stout' ? 'n/a' : null),
+  }));
+
+  const line = document.createElement('div');
+  line.className = 'hud__crawler';
+  line.append(hiding(skinRow, line), pattern);
+
+  const details = document.createElement('div');
+  details.className = 'hud__crawler hud__crawler--details';
+  details.append(createSettingsSubgroup(helpLink(), [hiding(build, details), squirm, wave]));
+  return { line, details, crawler };
 }

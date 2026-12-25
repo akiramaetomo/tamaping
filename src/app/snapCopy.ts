@@ -50,7 +50,13 @@ const fx = (card: 'ball' | 'particles'): SnapCopyGroup[] => {
       { id: 'particles.crawlerSkin', keys: ['particleCrawlerSkin'] as const },
       { id: 'particles.crawlerPattern', keys: ['particleCrawlerPattern'] as const },
       { id: 'particles.crawlerSquirm', keys: ['particleCrawlerSquirm'] as const },
-    ] : []),
+    ] : [
+      { id: 'ball.crawlerBuild', keys: ['ballCrawlerBuild'] as const },
+      { id: 'ball.crawlerSkin', keys: ['ballCrawlerSkin'] as const },
+      { id: 'ball.crawlerPattern', keys: ['ballCrawlerPattern'] as const },
+      { id: 'ball.crawlerSquirm', keys: ['ballCrawlerSquirm'] as const },
+      { id: 'ball.crawlerWave', keys: ['ballCrawlerWave'] as const },
+    ]),
   ];
 };
 
