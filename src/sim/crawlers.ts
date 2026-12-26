@@ -23,7 +23,6 @@ import {
   SLENDER_BODY,
   SOFT_MAX_COUNT,
   STOUT_BODY,
-  THREAD_MAX_COUNT,
   SoftCrowd,
   THIN_BODY,
   THREAD_BODY,
@@ -81,10 +80,22 @@ export type CrawlersSnapshot = {
   build: CrawlerBuild;
 };
 
-// The most dots the rules act for: `SOFT_MAX_COUNT`, or `THREAD_MAX_COUNT`
-// while the dots are `Crawler` `Thread`.
-export function crawlerMaxCount(settings: DotpingSettings) {
-  return settings.particleShape === 'crawler' && settings.particleCrawlerBuild === 'thread' ? THREAD_MAX_COUNT : SOFT_MAX_COUNT;
+// The most dots the rules act for: `SOFT_MAX_COUNT` for every build; on a
+// measuring page with `?benchcount=`, at least that count
+// (`setCrawlerCapProbe`).
+export function crawlerMaxCount(_settings: DotpingSettings) {
+  return Math.max(SOFT_MAX_COUNT, capProbe);
+}
+
+let capProbe = 0;
+
+// Lifts the count cap to `count` for this page (measuring only; 0: none).
+export function setCrawlerCapProbe(count: number) {
+  capProbe = count;
+}
+
+export function crawlerCapProbe() {
+  return capProbe;
 }
 
 // Whether anything here acts for these settings and this many dots.

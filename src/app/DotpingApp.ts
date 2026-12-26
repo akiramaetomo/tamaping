@@ -60,6 +60,7 @@ import {
 } from '../sim/settings';
 import { BallPointers } from './ballPointers';
 import { applyRendererSettings } from './rendererSettings';
+import { crawlerDrawingFromParams, setCrawlerDrawing } from '../render/larvaPaint';
 import {
   ControlRegistry,
   type ControlDefinition,
@@ -106,10 +107,13 @@ import { DEFAULT_PERF_WINDOW_MS, FrameProfiler, measurePhase } from './frameProf
 import {
   BENCH_PRESETS,
   benchIdFromParams,
+  benchCountFromParams,
+  setBenchCrawlerFromParams,
   benchPresetForValue,
   benchPresetValue,
   factoryBenchFromParams,
 } from '../sim/benchPresets';
+import { setCrawlerCapProbe } from '../sim/crawlers';
 import { shouldShowSoundUnlock } from './soundUnlock';
 import { createMessageFormationTargets } from './messageFormationCanvas';
 import {
@@ -321,6 +325,9 @@ export class DotpingApp {
     this.audio.pluckMode = pluckModeFromParams(new URLSearchParams(window.location.search));
     this.audio.audioClockMode = audioClockModeFromParams(new URLSearchParams(window.location.search));
     this.audio.workletAllowed = workletAllowedFromParams(new URLSearchParams(window.location.search));
+    setCrawlerDrawing(crawlerDrawingFromParams(new URLSearchParams(window.location.search)));
+    setBenchCrawlerFromParams(new URLSearchParams(window.location.search));
+    setCrawlerCapProbe(benchCountFromParams(new URLSearchParams(window.location.search)) ?? 0);
     const restored = this.beginWorkingStateRestore();
     if (restored) {
       const {

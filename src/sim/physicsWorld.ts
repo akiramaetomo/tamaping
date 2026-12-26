@@ -1092,13 +1092,14 @@ export class DotpingPhysicsWorld {
     };
   }
 
-  // Particles in ID order, so each dot keeps its colour and drawing order.
+  // The Ball as the head of its `Crawler` (`ballCrawler.ts`).
   private ballHead(): BallHead {
     const { x, y } = this.controlBall.translation();
     const velocity = this.controlBall.linvel();
     return { x, y, vx: velocity.x, vy: velocity.y, radius: this.settings.controlBallRadius };
   }
 
+  // Particles in ID order, so each dot keeps its colour and drawing order.
   // Resting dots are included at their hosts with `visible: false`.
   snapshot(): WorldSnapshot {
     const gripRing = this.hand.ring(this.handScene());

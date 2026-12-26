@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Crawler GPU 描画の比較 - TamaPing</title>
+    <!--
+      Development page, served by the dev server at /crawler-gl-samples.html
+      (not part of the app build): fixed poses of the dots' crawlers (skin
+      `Larva`) drawn by the app's own crawler layer, the 2D canvas
+      (`?crawldraw=shared`) above and the GPU trial (`?crawldraw=gl`) below,
+      at the phone's, the PC's and the iPad's scale. Query: `build=` (stout,
+      slender, long, thin, thread), `radius=` (default 10), `squirm=` (rad,
+      default 1), `still=1` (squirm at rest). Spec: `Proposed: the crawlers
+      drawn on the GPU, a trial`.
+    -->
+    <style>
+      body { margin: 0; background: #111; color: #ddd; font: 14px system-ui, sans-serif; }
+      main { padding: 12px; }
+      nav a { color: #9cf; margin-right: 10px; }
+      nav a.on { color: #fff; font-weight: bold; }
+      h2 { font-size: 14px; font-weight: normal; margin: 16px 0 4px; }
+      canvas { display: block; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav id="builds"></nav>
+      <div id="rows"></div>
+    </main>
+    <script type="module" src="/src/samples/crawlerGlSamples.ts"></script>
+  </body>
+</html>

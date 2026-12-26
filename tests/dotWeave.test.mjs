@@ -107,9 +107,31 @@ test('the overlay names what steers the dots, and nothing by default', () => {
   assert.deepEqual(dotMotionDebugLines({ ...on, particleCount: 500, particleTurnTime: 0 }), ['dots weave=off(count>300)']);
 });
 
-test('the overlay says when Crawler Thread is past its lower count', () => {
-  const thread = { ...DEFAULT_SETTINGS, particleShape: 'crawler', particleCrawlerBuild: 'thread', particleCount: 100 };
+test('the overlay says when Crawler Thread is past the count cap', () => {
+  const thread = { ...DEFAULT_SETTINGS, particleShape: 'crawler', particleCrawlerBuild: 'thread', particleCount: 500 };
   assert.ok(dotMotionDebugLines(thread)[0].includes('crawler=thread:'));
-  assert.deepEqual(dotMotionDebugLines({ ...thread, particleCount: 101 }), ['dots crawler=off(count>100)']);
-  assert.ok(dotMotionDebugLines({ ...thread, particleCount: 101, particleCrawlerBuild: 'thin' })[0].includes('crawler=thin:'));
+  assert.deepEqual(dotMotionDebugLines({ ...thread, particleCount: 501 }), ['dots crawler=off(count>500)']);
+});
+
+test('the overlay says how the crawlers are drawn: the GPU for every skin by default', async () => {
+  const { setCrawlerDrawing } = await import('../.test-build/render/larvaPaint.js');
+  const larva = { ...DEFAULT_SETTINGS, particleShape: 'crawler', particleCrawlerSkin: 'larva', particleCount: 100 };
+  const snake = { ...larva, particleCrawlerSkin: 'snake' };
+  const plain = { ...larva, particleCrawlerSkin: 'plain' };
+  for (const skin of ['plain', 'larva', 'caterpillar', 'snake', 'parasite']) {
+    assert.ok(dotMotionDebugLines({ ...larva, particleCrawlerSkin: skin })[0].includes(' draw=gl '), skin);
+  }
+  // `Plain` below `Rim %` 100: the GPU cuts each ring's inside out; the
+  // species skins have no rim.
+  assert.ok(dotMotionDebugLines({ ...plain, particleRimWidth: 99 })[0].includes(' draw=gl:cut '));
+  assert.ok(dotMotionDebugLines({ ...plain, particleRimWidth: 100 })[0].includes(' draw=gl '));
+  assert.ok(dotMotionDebugLines({ ...larva, particleRimWidth: 25 })[0].includes(' draw=gl '));
+  setCrawlerDrawing('shared');
+  try {
+    assert.ok(dotMotionDebugLines(larva)[0].includes(' draw=shared '));
+    assert.ok(dotMotionDebugLines(snake)[0].includes(' draw=shared '));
+    assert.ok(dotMotionDebugLines(plain)[0].includes(' draw=shared '));
+  } finally {
+    setCrawlerDrawing('gl');
+  }
 });

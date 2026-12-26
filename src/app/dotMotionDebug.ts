@@ -1,7 +1,8 @@
 import { DOT_WEAVE_MAX_COUNT } from '../sim/dotWeave';
 import { ballBodyWaveActs } from '../sim/ballCrawler';
-import { bodyWaveActs, crawlerMaxCount, resistanceActs, swayChoice } from '../sim/crawlers';
+import { bodyWaveActs, crawlerCapProbe, crawlerMaxCount, resistanceActs, swayChoice } from '../sim/crawlers';
 import type { DotpingSettings } from '../sim/settings';
+import { getCrawlerDrawing } from '../render/larvaPaint';
 
 // The overlay's line for what steers and turns the dots: `Weave`, `Turn
 // time`, `Keel`, `Crawl`, `Resistance` and the `Crawler` shape, only while
@@ -32,12 +33,21 @@ export function ballCrawlerDebugLines(settings: DotpingSettings, canvas: string 
   return [`ball_crawler=${settings.ballCrawlerBuild}:${skin}${still}${wave}${canvas ? ` canvas=${canvas}` : ''}`];
 }
 
-// `crawler=<build>:<skin>[:still][:wave=<one|two|twoDeep>]
+// How the dots' crawlers are drawn: `draw=gl` where the GPU draws them
+// (default, every skin), `draw=gl:cut` for `Plain` below `Rim %` 100 (the
+// rings cut out through the depth buffer), `draw=shared` where the canvas
+// does (`?crawldraw=shared`), `draw=legacy` under `?crawldraw=legacy`.
+function drawPart(settings: DotpingSettings): string[] {
+  const drawing = getCrawlerDrawing();
+  if (drawing === 'gl' && settings.particleCrawlerSkin === 'plain' && settings.particleRimWidth < 100) return ['draw=gl:cut'];
+  return [`draw=${drawing}`];
+}
+
+// `crawler=<build>:<skin>[:still][:wave=<one|two|twoDeep>] [draw=<gl|gl:cut|legacy|shared>]
 // crawl=<px/s>[,<wander>,turns=<on|off>,sway=<off|gentle|snake|deep>[,pulse]]
 // resist=<off|head|body>`, each part as it acts (`sway=off` under a body
 // wave), or
-// `crawler=off(count>300)` past the count the rules act for (`count>100`
-// on `Thread`).
+// `crawler=off(count>500)` past the count the rules act for. `cap=<n>` follows while `?benchcount=` lifts the cap.
 function crawlerParts(settings: DotpingSettings): string[] {
   const crawler = settings.particleShape === 'crawler';
   const resist = resistanceActs(settings) ? settings.particleResistance : 'off';
@@ -54,7 +64,9 @@ function crawlerParts(settings: DotpingSettings): string[] {
   const manner = `,${settings.particleCrawlWander},turns=${settings.particleCrawlTurns ? 'on' : 'off'},sway=${sway}${settings.particleCrawlPulse ? ',pulse' : ''}`;
   return [
     ...(crawler ? [`crawler=${settings.particleCrawlerBuild}:${skin}${settings.particleCrawlerSquirm ? '' : ':still'}${wave}`] : []),
+    ...(crawler ? drawPart(settings) : []),
     `crawl=${Math.round(settings.particleCrawl)}px/s${settings.particleCrawl > 0 ? manner : ''}`,
     `resist=${resist}`,
+    ...(crawlerCapProbe() > 0 ? [`cap=${crawlerCapProbe()}`] : []),
   ];
 }

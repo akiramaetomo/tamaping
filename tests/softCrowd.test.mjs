@@ -2,7 +2,7 @@
 // that crawl over each other`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SoftCrowd } from '../.test-build/sim/softCrowd.js';
+import { DOT_BODY, SLENDER_BODY as SLENDER, SoftCrowd, STOUT_BODY as STOUT, THIN_BODY as THIN, THREAD_BODY } from '../.test-build/sim/softCrowd.js';
 
 const DT = 1 / 60;
 const FIELD = { width: 2000, height: 2000 };
@@ -694,4 +694,54 @@ test('two waves fit on the body: four turns, the tightest bends as asked, slow a
       }
     }
   }
+});
+
+// Spec: `Proposed: 500 crawlers`, step 2b. The grid finds the same pairs in
+// the same order as every pair, so the motion is the same to the bit.
+test('the grid pair search moves the crowd exactly as every pair', () => {
+  const cases = [
+    { body: STOUT, count: 120, radius: 12, width: 390, height: 760, reach: 'body', resistance: 3 },
+    { body: SLENDER, count: 200, radius: 7, width: 390, height: 760, reach: 'head', resistance: 1000 },
+    { body: THIN, count: 300, radius: 5, width: 600, height: 900, reach: 'body', resistance: 0.1 },
+    { body: THREAD_BODY, count: 150, radius: 5, width: 390, height: 760, reach: 'body', resistance: 3 },
+    { body: DOT_BODY, count: 80, radius: 9, width: 200, height: 200, reach: 'off', resistance: 3 },
+  ];
+  for (const { body, count, radius, width, height, reach, resistance } of cases) {
+    const make = (search) => {
+      const crowd = new SoftCrowd(count, radius, 20, width, height, seeded(31), body);
+      crowd.pairSearch = search;
+      return crowd;
+    };
+    const grid = make('grid');
+    const all = make('all');
+    const params = { resistance, reach, crawl: 40, turns: true, sway: 0.6, pulse: 0.5, width, height };
+    let touched = 0;
+    for (let k = 0; k < 240; k += 1) {
+      grid.step(DT, params);
+      all.step(DT, params);
+      touched += grid.touching.size;
+      assert.deepEqual([...grid.touching].sort((a, b) => a - b), [...all.touching].sort((a, b) => a - b));
+    }
+    assert.ok(touched > 0, 'the case must have touches to compare');
+    for (const field of ['x', 'y', 'vx', 'vy', 'heading', 'rank', 'joints', 'onTop']) {
+      assert.deepEqual(grid[field], all[field], `${field} differs`);
+    }
+  }
+});
+
+test('the grid pair search survives a body thrown far off and a crowd of one', () => {
+  const crowd = new SoftCrowd(40, 8, 20, 390, 760, seeded(32), SLENDER);
+  const twin = new SoftCrowd(40, 8, 20, 390, 760, seeded(32), SLENDER);
+  twin.pairSearch = 'all';
+  for (const c of [crowd, twin]) c.place(3, 1e7, -1e7, 0);
+  const params = { resistance: 3, reach: 'body', crawl: 0, width: 1e9, height: 1e9 };
+  for (let k = 0; k < 30; k += 1) {
+    crowd.step(DT, params);
+    twin.step(DT, params);
+  }
+  assert.deepEqual(crowd.x, twin.x);
+  assert.deepEqual(crowd.rank, twin.rank);
+  const one = new SoftCrowd(1, 8, 20, 390, 760, seeded(33), SLENDER);
+  one.step(DT, { resistance: 3, reach: 'body', crawl: 20, width: 390, height: 760 });
+  assert.equal(one.touching.size, 0);
 });

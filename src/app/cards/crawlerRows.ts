@@ -39,7 +39,7 @@ function helpLink() {
 export function crawlerRows(ctx: CardContext) {
   const el = (definition: ControlDefinition) => ctx.define(definition);
   const crawler = () => ctx.settings().particleShape === 'crawler';
-  // Up to 300 dots, 100 on `Thread` (`crawlerMaxCount`).
+  // Up to 500 dots, every build (`crawlerMaxCount`).
   const fits = () => ctx.settings().particleCount <= crawlerMaxCount(ctx.settings());
   const countNote = () => (fits() ? null : `Count up to ${crawlerMaxCount(ctx.settings())}`);
 

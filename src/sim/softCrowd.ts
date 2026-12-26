@@ -5,14 +5,16 @@
 // pulsed crawl: `Proposed: Sway and a pulsed crawl for the soft creatures`;
 // the swing grown along the body: `Step 1c, a swing that grows along the body`.
 
-// Every pair is looked at, as for the dots' `Weave`.
-export const SOFT_MAX_COUNT = 300;
-// `Thread` (twice `Thin`'s joints and length) acts up to a lower count: a
-// pair costs about four times as much (disc against disc), and twice as
-// many pairs lie near enough to touch. Headless on the PC at `Size` 10
-// (2026-12-25): 100 bodies 4.3 ms a step, as 300 `Thin` (4.0 ms); 150,
-// 7.6 ms; 300, 30 ms. Spec: `Proposed: one more, longer Build`, decision C.
-export const THREAD_MAX_COUNT = 100;
+import { vectorLength } from './vectorLength';
+
+// The most bodies the crowd rules act for, every build alike. 500: spec
+// `Proposed: 500 crawlers` (300 until 2026-12-27). `Thread` had a lower
+// cap (100, then 200) until the user's decision of 2026-12-27: any length
+// may have 500 and run slowly; a slow scene is understood, and presets are
+// set with care. Worst case measured (PC, Node): 500 `Thread` at `Size`
+// 100, all bodies piled up, about 210 ms a step (the phone about 3 times
+// that, near 1 to 2 fps).
+export const SOFT_MAX_COUNT = 500;
 // Seconds in which a pushed body gets back to its own motion: only the
 // difference from the own motion fades, so a swinging heading or a pulsing
 // speed shows in full and on time.
@@ -207,6 +209,9 @@ export const PULSE_DEPTH = 0.9;
 // `Crawl` 20 a step (0.33 px) is shorter than a piece: one piece, as before.
 export const FOLLOW_PIECE = 0.1;
 
+// The most grid cells across or down in the pair search (`nearPairs`).
+const GRID_MOST = 256;
+
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
 export type SoftReach = 'off' | 'head' | 'body';
@@ -273,6 +278,21 @@ export class SoftCrowd {
   private driven = false;
   private readonly box: Float64Array;
   private readonly found = { depth: 0, headDepth: 0, bestA: 0, bestB: 0 };
+  // How `meet` finds the pairs that may touch: a grid of near bodies with
+  // the skips along the body in `deepest`, or every pair and every disc
+  // (the search before; the same result, kept for the tests and the
+  // measures).
+  pairSearch: 'grid' | 'all' = 'grid';
+  private cellStart = new Int32Array(0);
+  private cellFill = new Int32Array(0);
+  private cellBodies = new Int32Array(0);
+  private pairKeys = new Int32Array(0);
+  // The longest joint-to-joint step along each body this frame (px), and
+  // the discs as flat lists (joint, size): for `deepest`.
+  private readonly segment: Float64Array;
+  private readonly discJoint: Int32Array;
+  private readonly discScale: Float64Array;
+  private readonly discMost: number;
   // Angle still to turn in a hard turn (rad, signed); 0: none.
   private readonly hook: Float64Array;
   // Distance crawled since the last hard turn ended (px).
@@ -314,6 +334,10 @@ export class SoftCrowd {
     this.degree = new Int32Array(count);
     this.swing = new Float64Array(count);
     this.box = new Float64Array(count * 4);
+    this.segment = new Float64Array(count);
+    this.discJoint = Int32Array.from(body.discs, ([joint]) => joint);
+    this.discScale = Float64Array.from(body.discs, ([, size]) => size);
+    this.discMost = Math.max(...this.discScale);
     this.ownX = new Float64Array(count);
     this.ownY = new Float64Array(count);
     // Spread by the golden angle, so a crowd does not squirm in step; no
@@ -370,7 +394,7 @@ export class SoftCrowd {
       const fromY = this.path[base + 1];
       // A head moved further than its body is long in one step (put back
       // inside after a resize, say) starts again straight behind itself.
-      if (Math.hypot(this.x[i] - fromX, this.y[i] - fromY) > this.reach * this.radius[i]) {
+      if (vectorLength(this.x[i] - fromX, this.y[i] - fromY) > this.reach * this.radius[i]) {
         this.place(i, this.x[i], this.y[i], this.heading[i]);
       } else {
         this.followTo(i, fromX, fromY, this.x[i], this.y[i]);
@@ -494,39 +518,18 @@ export class SoftCrowd {
     this.driven = true;
   }
 
-  // Finds who touches whom, resists, and keeps the order.
-  private meet(dt: number, { resistance, reach }: SoftParams) {
+  // Finds who touches whom, resists, and keeps the order. The pairs are
+  // taken in the order of `i * count + j` whichever search finds them, as
+  // `resist` and `firstTouch` depend on it: the grid gives the same motion
+  // as every pair.
+  private meet(dt: number, params: SoftParams) {
     const n = this.count;
     const now = new Set<number>();
     this.fillBoxes();
-    for (let i = 0; i < n; i += 1) {
-      const ri = this.radius[i];
-      for (let j = i + 1; j < n; j += 1) {
-        const rj = this.radius[j];
-        const far = this.reach * (ri + rj);
-        const hx = this.x[j] - this.x[i];
-        const hy = this.y[j] - this.y[i];
-        if (hx * hx + hy * hy > far * far) {
-          continue;
-        }
-        if (!this.boxesMeet(i, j)) {
-          continue;
-        }
-        this.deepest(i, j);
-        const { depth, headDepth, bestA, bestB } = this.found;
-        if (depth <= 0) {
-          continue;
-        }
-        const key = i * n + j;
-        now.add(key);
-        if (!this.touching.has(key)) {
-          this.firstTouch(i, j, bestA, bestB);
-        }
-        const resisted = reach === 'body' ? depth : reach === 'head' ? headDepth : 0;
-        if (resistance > 0 && resisted > 0) {
-          this.resist(i, j, resistance * resisted, dt);
-        }
-      }
+    const pairs = this.pairSearch === 'all' ? this.everyPair() : this.nearPairs();
+    for (let p = 0; p < pairs.length; p += 1) {
+      const key = pairs[p];
+      this.meetPair(Math.floor(key / n), key % n, now, dt, params);
     }
     for (const key of this.touching) {
       if (!now.has(key)) {
@@ -541,6 +544,139 @@ export class SoftCrowd {
       const j = key % n;
       this.onTop[this.rank[i] > this.rank[j] ? i : j] = 1;
     }
+  }
+
+  // Bodies i < j whose boxes meet: the touch, the resistance and the order.
+  private meetPair(i: number, j: number, now: Set<number>, dt: number, { resistance, reach }: SoftParams) {
+    const far = this.reach * (this.radius[i] + this.radius[j]);
+    const hx = this.x[j] - this.x[i];
+    const hy = this.y[j] - this.y[i];
+    if (hx * hx + hy * hy > far * far) {
+      return;
+    }
+    this.deepest(i, j);
+    const { depth, headDepth, bestA, bestB } = this.found;
+    if (depth <= 0) {
+      return;
+    }
+    const key = i * this.count + j;
+    now.add(key);
+    if (!this.touching.has(key)) {
+      this.firstTouch(i, j, bestA, bestB);
+    }
+    const resisted = reach === 'body' ? depth : reach === 'head' ? headDepth : 0;
+    if (resistance > 0 && resisted > 0) {
+      this.resist(i, j, resistance * resisted, dt);
+    }
+  }
+
+  // The pairs whose boxes meet, as keys `i * count + j` (i < j) in rising
+  // order: the same pairs and order as every pair with `boxesMeet`. Each
+  // body is listed in the grid cells its box covers, the cells as large as
+  // the largest box, so a box covers at most 2 x 2 cells. A pair is taken
+  // only in the cell holding the low corner of where its boxes overlap
+  // (a point inside both), so it is found once. The cost grows with the
+  // count and the crowding, not with the count squared.
+  private nearPairs(): Int32Array {
+    const n = this.count;
+    const box = this.box;
+    let left = Infinity;
+    let topEdge = Infinity;
+    let right = -Infinity;
+    let bottomEdge = -Infinity;
+    let size = 0;
+    for (let i = 0; i < n; i += 1) {
+      left = Math.min(left, box[i * 4]);
+      topEdge = Math.min(topEdge, box[i * 4 + 1]);
+      right = Math.max(right, box[i * 4 + 2]);
+      bottomEdge = Math.max(bottomEdge, box[i * 4 + 3]);
+      size = Math.max(size, box[i * 4 + 2] - box[i * 4], box[i * 4 + 3] - box[i * 4 + 1]);
+    }
+    if (!(n > 1) || !Number.isFinite(left + topEdge + right + bottomEdge) || !(size > 0)) {
+      return this.everyPair();
+    }
+    // A body thrown far off (before the app puts it back) must not make a
+    // huge grid: the cells grow instead.
+    size = Math.max(size, (right - left) / GRID_MOST, (bottomEdge - topEdge) / GRID_MOST);
+    const columns = Math.floor((right - left) / size) + 1;
+    const rows = Math.floor((bottomEdge - topEdge) / size) + 1;
+    const cells = columns * rows;
+    if (this.cellStart.length < cells + 1) {
+      this.cellStart = new Int32Array(cells + 1);
+      this.cellFill = new Int32Array(cells);
+    }
+    const start = this.cellStart;
+    const fill = this.cellFill;
+    start.fill(0, 0, cells + 1);
+    const cellOf = (v: number, low: number) => Math.floor((v - low) / size);
+    // One flat list of bodies by cell, cell `k` at `start[k]` to
+    // `start[k + 1]`: counted, then placed (no arrays made per frame).
+    for (let pass = 0; pass < 2; pass += 1) {
+      if (pass === 1) {
+        for (let k = 0; k < cells; k += 1) {
+          start[k + 1] += start[k];
+          fill[k] = start[k];
+        }
+        if (this.cellBodies.length < start[cells]) this.cellBodies = new Int32Array(start[cells] * 2);
+      }
+      for (let i = 0; i < n; i += 1) {
+        const c0 = cellOf(box[i * 4], left);
+        const c1 = Math.min(cellOf(box[i * 4 + 2], left), columns - 1);
+        const r0 = cellOf(box[i * 4 + 1], topEdge);
+        const r1 = Math.min(cellOf(box[i * 4 + 3], topEdge), rows - 1);
+        for (let r = r0; r <= r1; r += 1) {
+          for (let c = c0; c <= c1; c += 1) {
+            const cell = r * columns + c;
+            if (pass === 0) start[cell + 1] += 1;
+            else this.cellBodies[fill[cell]++] = i;
+          }
+        }
+      }
+    }
+    let found = 0;
+    const bodies = this.cellBodies;
+    for (let cell = 0; cell < cells; cell += 1) {
+      const from = start[cell];
+      const end = start[cell + 1];
+      const c = cell % columns;
+      const r = (cell - c) / columns;
+      for (let p = from; p < end; p += 1) {
+        const i = bodies[p];
+        for (let q = p + 1; q < end; q += 1) {
+          const j = bodies[q];
+          if (!this.boxesMeet(i, j)) continue;
+          if (cellOf(Math.max(box[i * 4], box[j * 4]), left) !== c) continue;
+          if (cellOf(Math.max(box[i * 4 + 1], box[j * 4 + 1]), topEdge) !== r) continue;
+          this.keepPair(found, i * n + j);
+          found += 1;
+        }
+      }
+    }
+    return this.pairKeys.subarray(0, found).sort();
+  }
+
+  // Every pair whose boxes meet, in rising order: the search before the
+  // grid, kept to check that the grid finds the same.
+  private everyPair(): Int32Array {
+    const n = this.count;
+    let found = 0;
+    for (let i = 0; i < n; i += 1) {
+      for (let j = i + 1; j < n; j += 1) {
+        if (!this.boxesMeet(i, j)) continue;
+        this.keepPair(found, i * n + j);
+        found += 1;
+      }
+    }
+    return this.pairKeys.subarray(0, found);
+  }
+
+  private keepPair(at: number, key: number) {
+    if (at === this.pairKeys.length) {
+      const grown = new Int32Array(Math.max(at * 2, 64));
+      grown.set(this.pairKeys);
+      this.pairKeys = grown;
+    }
+    this.pairKeys[at] = key;
   }
 
   // Each body's box around its discs (min x, min y, max x, max y), to skip
@@ -568,6 +704,13 @@ export class SoftCrowd {
       box[i * 4 + 1] = y0;
       box[i * 4 + 2] = x1;
       box[i * 4 + 3] = y1;
+      let longest = 0;
+      for (let k = 1; k < m; k += 1) {
+        const dx = joints[(i * m + k) * 2] - joints[(i * m + k - 1) * 2];
+        const dy = joints[(i * m + k) * 2 + 1] - joints[(i * m + k - 1) * 2 + 1];
+        longest = Math.max(longest, dx * dx + dy * dy);
+      }
+      this.segment[i] = Math.sqrt(longest);
     }
   }
 
@@ -578,40 +721,57 @@ export class SoftCrowd {
 
   // The deepest overlap of any two discs of bodies i and j (as a share of
   // their radii), the discs that give it, and the heads' overlap alone,
-  // into `found`. A disc of i outside j's box touches none of j's.
+  // into `found`. A disc of i outside j's box touches none of j's. Along
+  // j, a disc of j far from disc a of i rules out its neighbours too: no
+  // joint of j is further than `segment[j]` from the next, so a disc k
+  // joints on is at least `k segment[j]` closer. Those are skipped, as they
+  // could not be deeper (only a saving: the result is the same).
   private deepest(i: number, j: number) {
-    const { discs, joints: m } = this.body;
+    const m = this.body.joints;
     const joints = this.joints;
     const box = this.box;
+    const discJoint = this.discJoint;
+    const discScale = this.discScale;
+    const discs = discJoint.length;
     const ri = this.radius[i];
     const rj = this.radius[j];
+    // A hair longer, so rounding never skips a disc that counts.
+    const step = this.segment[j] * (1 + 1e-9) + 1e-12;
+    const skips = this.pairSearch === 'grid';
     const found = this.found;
     found.depth = 0;
     found.headDepth = 0;
     found.bestA = 0;
     found.bestB = 0;
-    for (const [a, sa] of discs) {
+    for (let p = 0; p < discs; p += 1) {
+      const a = discJoint[p];
       const ax = joints[(i * m + a) * 2];
       const ay = joints[(i * m + a) * 2 + 1];
-      const ra = sa * ri;
+      const ra = discScale[p] * ri;
       if (ax + ra < box[j * 4] || ax - ra > box[j * 4 + 2] || ay + ra < box[j * 4 + 1] || ay - ra > box[j * 4 + 3]) {
         continue;
       }
-      for (const [b, sb] of discs) {
+      for (let q = 0; q < discs; q += 1) {
+        const b = discJoint[q];
         const dx = joints[(j * m + b) * 2] - ax;
         const dy = joints[(j * m + b) * 2 + 1] - ay;
-        const reach = ra + sb * rj;
+        const reach = ra + discScale[q] * rj;
         if (a === 0 && b === 0) {
-          found.headDepth = Math.max(1 - Math.hypot(dx, dy) / reach, 0);
+          found.headDepth = Math.max(1 - vectorLength(dx, dy) / reach, 0);
         }
-        // Only a pair closer than the deepest so far can be deeper: the
-        // rest are skipped before the square root (the thin build has 33
-        // discs a body, so most pairs of discs are far apart).
+        // Only a pair closer than the deepest so far can be deeper.
         const limit = (1 - found.depth) * reach;
         if (dx > limit || dx < -limit || dy > limit || dy < -limit || dx * dx + dy * dy >= limit * limit) {
+          // How far this disc lies beyond the reach of any disc of j: the
+          // joints within that distance along j are skipped.
+          const slack = skips ? vectorLength(dx, dy) - (1 - found.depth) * (ra + this.discMost * rj) : 0;
+          if (skips && slack > 0) {
+            const span = slack / step;
+            while (q + 1 < discs && discJoint[q + 1] - b < span) q += 1;
+          }
           continue;
         }
-        const d = 1 - Math.hypot(dx, dy) / reach;
+        const d = 1 - vectorLength(dx, dy) / reach;
         if (d > found.depth) {
           found.depth = d;
           found.bestA = a;
@@ -646,7 +806,7 @@ export class SoftCrowd {
     const m = this.body.joints;
     const dx = this.joints[(j * m + disc) * 2] - this.x[i];
     const dy = this.joints[(j * m + disc) * 2 + 1] - this.y[i];
-    const length = Math.hypot(dx, dy);
+    const length = vectorLength(dx, dy);
     return length > 0 ? (Math.cos(this.heading[i]) * dx + Math.sin(this.heading[i]) * dy) / length : 0;
   }
 
@@ -694,7 +854,7 @@ export class SoftCrowd {
   // Moves head `i` from (fromX, fromY) to (x, y) in short pieces, the body
   // following each.
   private followTo(i: number, fromX: number, fromY: number, x: number, y: number) {
-    const pieces = Math.max(1, Math.ceil(Math.hypot(x - fromX, y - fromY) / (FOLLOW_PIECE * this.body.spacing * this.radius[i])));
+    const pieces = Math.max(1, Math.ceil(vectorLength(x - fromX, y - fromY) / (FOLLOW_PIECE * this.body.spacing * this.radius[i])));
     for (let piece = 1; piece <= pieces; piece += 1) {
       this.x[i] = fromX + ((x - fromX) * piece) / pieces;
       this.y[i] = fromY + ((y - fromY) * piece) / pieces;
@@ -773,7 +933,7 @@ export class SoftCrowd {
       const py = p[pa + 1] + (p[pa + 3] - p[pa + 1]) * t;
       let tx = p[pa] - p[pa + 2];
       let ty = p[pa + 1] - p[pa + 3];
-      const length = Math.hypot(tx, ty) || 1;
+      const length = vectorLength(tx, ty) || 1;
       tx /= length;
       ty /= length;
       aims[k * 2] = px - ty * off;
@@ -818,7 +978,7 @@ export class SoftCrowd {
         from = t;
         break;
       }
-      const length = Math.hypot(ux, uy);
+      const length = vectorLength(ux, uy);
       if (length > 1e-9) {
         ux /= length;
         uy /= length;
@@ -862,7 +1022,7 @@ export class SoftCrowd {
       const p = base + k * 2;
       const dx = j[p] - j[p - 2];
       const dy = j[p + 1] - j[p - 1];
-      const length = Math.hypot(dx, dy);
+      const length = vectorLength(dx, dy);
       let ux = length > 1e-9 ? dx / length : -Math.cos(this.heading[i]);
       let uy = length > 1e-9 ? dy / length : -Math.sin(this.heading[i]);
       if (k > 1) {

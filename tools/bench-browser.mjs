@@ -3,6 +3,7 @@
 //
 //   node tools/bench-browser.mjs [--target pc|android] [--benches A,B,C,D,E]
 //                                [--settle 14] [--query cl=single] [--out file]
+//                                [--window 1280x860] [--scale 1]
 //
 // pc:      opens a headed Edge or Chrome window, so the real GPU and frame
 //          pacing are measured (set SMOKE_BROWSER to choose the browser).
@@ -26,7 +27,6 @@ const workspaceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)),
 const PREVIEW_PORT = 4188;
 const ANDROID_CDP_PORT = 9333;
 const PC_WINDOW_ARGS = [
-  '--window-size=1280,860',
   '--window-position=0,0',
   // Keep rAF running at full rate even when the window is not focused.
   '--disable-background-timer-throttling',
@@ -35,7 +35,7 @@ const PC_WINDOW_ARGS = [
 ];
 
 function parseArgs(argv) {
-  const options = { target: 'pc', benches: ['A', 'B', 'C', 'D', 'E'], settle: 14, query: '', out: '' };
+  const options = { target: 'pc', benches: ['A', 'B', 'C', 'D', 'E'], settle: 14, query: '', out: '', window: '1280x860', scale: 0 };
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index + 1];
     switch (argv[index]) {
@@ -59,9 +59,23 @@ function parseArgs(argv) {
         options.out = value;
         index += 1;
         break;
+      // pc only: the window size in CSS pixels, and a forced device pixel
+      // ratio (0: the screen's own), for example a large screen or an
+      // iPad-sized canvas (`--window 1180x820 --scale 2`).
+      case '--window':
+        options.window = value;
+        index += 1;
+        break;
+      case '--scale':
+        options.scale = Number(value);
+        index += 1;
+        break;
       default:
         throw new Error(`Unknown option ${argv[index]}`);
     }
+  }
+  if (!/^\d+x\d+$/.test(options.window)) {
+    throw new Error('--window must look like 1280x860');
   }
   if (options.target !== 'pc' && options.target !== 'android') {
     throw new Error('--target must be pc or android');
@@ -128,7 +142,10 @@ async function runPc(baseUrl, options) {
   if (!executable) {
     throw new Error('No Edge or Chrome found. Set SMOKE_BROWSER to a Chromium-based browser executable.');
   }
-  const browser = await launchBrowser(executable, { headless: false, args: PC_WINDOW_ARGS });
+  const [width, height] = options.window.split('x');
+  const args = [...PC_WINDOW_ARGS, `--window-size=${width},${height}`,
+    ...(options.scale > 0 ? [`--force-device-scale-factor=${options.scale}`] : [])];
+  const browser = await launchBrowser(executable, { headless: false, args });
   const page = await connectPage(browser.port);
   try {
     await page.send('Page.enable');
@@ -136,7 +153,7 @@ async function runPc(baseUrl, options) {
     await sleep(1500);
     const gpu = await page.evaluate(GPU_PROBE);
     const sections = await runBenches(page, baseUrl, options, (url) => page.send('Page.navigate', { url }));
-    return { device: `pc ${path.basename(executable)}`, gpu, sections };
+    return { device: `pc ${path.basename(executable)} window=${options.window}${options.scale > 0 ? ` scale=${options.scale}` : ''}`, gpu, sections };
   } finally {
     page.close();
     await browser.close();

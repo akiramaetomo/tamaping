@@ -6,8 +6,11 @@ import {
   BENCH_PRESETS,
   benchIdFromParams,
   benchPresetForValue,
+  benchCountFromParams,
+  benchPresetFor,
   benchPresetValue,
   factoryBenchFromParams,
+  setBenchCrawlerFromParams,
 } from '../.test-build/sim/benchPresets.js';
 import {
   designViewportForPresetValue,
@@ -21,10 +24,10 @@ import { DEFAULT_PRESET_START } from '../.test-build/sim/presetStart.js';
 
 const byId = (id) => BENCH_PRESETS.find((preset) => preset.id === id);
 
-const COUNTS = { A: 1000, B: 1000, C: 1000, D: 1000, E: 2000, G: 5000, H: 30, I: 5000, J: 500, K: 2000, L: 5000 };
+const COUNTS = { A: 1000, B: 1000, C: 1000, D: 1000, E: 2000, G: 5000, H: 30, I: 5000, J: 500, K: 2000, L: 5000, M: 30, N: 100, O: 200, P: 500, Q: 200, R: 200 };
 
 test('bench presets define the agreed scenes (E is the 2000-dot crowd)', () => {
-  assert.deepEqual(BENCH_PRESETS.map((preset) => preset.id), ['A', 'B', 'C', 'D', 'E', 'G', 'H', 'I', 'J', 'K', 'L']);
+  assert.deepEqual(BENCH_PRESETS.map((preset) => preset.id), ['A', 'B', 'C', 'D', 'E', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R']);
   for (const preset of BENCH_PRESETS) {
     assert.equal(preset.settings.particleCount, COUNTS[preset.id]);
     assert.equal(preset.settings.pinnedGroup, null);
@@ -129,6 +132,18 @@ test('benches J, K, L draw 500, 2000 and 5000 default-size dots with light physi
   }
 });
 
+test('benches M, N, O, P are the crawler scene with 30, 100, 200 and 500 slender larvae', () => {
+  for (const [id, count] of [['M', 30], ['N', 100], ['O', 200], ['P', 500]]) {
+    const { settings } = byId(id);
+    assert.equal(settings.particleShape, 'crawler');
+    assert.equal(settings.particleCrawlerBuild, 'slender');
+    assert.equal(settings.particleCrawlerSkin, 'larva');
+    assert.equal(settings.particleCount, count);
+    assert.equal(settings.collisionMode, 'independence-overlapping');
+    assert.equal(settings.gravityMode, 'none');
+  }
+});
+
 test('bench H lays a heavy spiral row and carries its start', () => {
   const value = benchPresetValue('H');
   const { settings } = byId('H');
@@ -142,4 +157,29 @@ test('bench H lays a heavy spiral row and carries its start', () => {
     formation: 'spiral', ballX: 50, ballY: 40, ballSpeed: 0, particleSpeed: 0,
   });
   assert.deepEqual(presetStartForValue(benchPresetValue('B'), []), DEFAULT_PRESET_START);
+});
+
+// Spec `Proposed: 500 crawlers`, item 1: `Thread` measured past its cap.
+test('bench Q is Thread at its cap, and ?benchcount= sets the crawler benches\' count', () => {
+  assert.equal(byId('Q').settings.particleCrawlerBuild, 'thread');
+  assert.equal(byId('P').settings.particleCrawlerBuild, 'slender');
+  assert.equal(benchCountFromParams(new URLSearchParams('benchcount=300')), 300);
+  for (const bad of ['', 'benchcount=0', 'benchcount=1001', 'benchcount=2.5', 'benchcount=-3', 'benchcount=abc']) {
+    assert.equal(benchCountFromParams(new URLSearchParams(bad)), null, bad);
+  }
+  setBenchCrawlerFromParams(new URLSearchParams('benchcount=250&benchskin=snake'));
+  assert.equal(benchPresetFor('Q').settings.particleCount, 250);
+  assert.equal(benchPresetFor('Q').settings.particleCrawlerSkin, 'snake');
+  assert.equal(benchPresetFor('B').settings.particleCount, 1000);
+  setBenchCrawlerFromParams(new URLSearchParams(''));
+  assert.equal(benchPresetFor('Q').settings.particleCount, 200);
+});
+
+// Spec `Proposed: the rings cut out on the GPU`: the phone's scene.
+test('bench R is 200 Long crawlers in Plain rings', () => {
+  const r = byId('R').settings;
+  assert.equal(r.particleCount, 200);
+  assert.equal(r.particleCrawlerBuild, 'long');
+  assert.equal(r.particleCrawlerSkin, 'plain');
+  assert.equal(r.particleRimWidth, 50);
 });

@@ -5,8 +5,8 @@ import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier2d-compat';
 import { DEFAULT_SETTINGS } from '../.test-build/sim/settings.js';
-import { CRAWLER_BODIES, CRAWL_SWAY_ANGLES, Crawlers, bodyWaveActs, crawlerParams, crawlersAct, swayChoice, swayChoicePatch } from '../.test-build/sim/crawlers.js';
-import { CRAWL_EASE, PULSE_DEPTH, SOFT_MAX_COUNT, SWAY_ANGLE, SoftCrowd, SLENDER_BODY, THREAD_MAX_COUNT, THIN_BODY } from '../.test-build/sim/softCrowd.js';
+import { CRAWLER_BODIES, CRAWL_SWAY_ANGLES, Crawlers, bodyWaveActs, crawlerParams, crawlersAct, setCrawlerCapProbe, swayChoice, swayChoicePatch } from '../.test-build/sim/crawlers.js';
+import { CRAWL_EASE, PULSE_DEPTH, SOFT_MAX_COUNT, SWAY_ANGLE, SoftCrowd, SLENDER_BODY, THIN_BODY } from '../.test-build/sim/softCrowd.js';
 import { DotpingPhysicsWorld } from '../.test-build/sim/physicsWorld.js';
 import { presetFromSettings, normalizePresetSettings } from '../.test-build/sim/presets.js';
 
@@ -233,11 +233,16 @@ test('Crawler: the snapshot has each build\'s joints; nothing acts past SOFT_MAX
   const crowded = { ...DEFAULT_SETTINGS, particleShape: 'crawler', particleCrawl: 20 };
   assert.equal(crawlersAct(crowded, SOFT_MAX_COUNT), true);
   assert.equal(crawlersAct(crowded, SOFT_MAX_COUNT + 1), false);
-  // `Thread` acts up to a lower count; another shape keeps the full count.
+  // `Thread` acts up to the same count as every build (user, 2026-12-27).
   const thread = { ...crowded, particleCrawlerBuild: 'thread' };
-  assert.equal(crawlersAct(thread, THREAD_MAX_COUNT), true);
-  assert.equal(crawlersAct(thread, THREAD_MAX_COUNT + 1), false);
-  assert.equal(crawlersAct({ ...thread, particleShape: 'circle' }, SOFT_MAX_COUNT), true);
+  assert.equal(crawlersAct(thread, SOFT_MAX_COUNT), true);
+  assert.equal(crawlersAct(thread, SOFT_MAX_COUNT + 1), false);
+  // A measuring page with `?benchcount=` lifts the cap to its count only.
+  setCrawlerCapProbe(800);
+  assert.equal(crawlersAct(thread, 800), true);
+  assert.equal(crawlersAct(thread, 801), false);
+  setCrawlerCapProbe(0);
+  assert.equal(crawlersAct(thread, SOFT_MAX_COUNT + 1), false);
 });
 
 test('Thread: Thin twice as long, the same spacing, bend limit and discs', () => {

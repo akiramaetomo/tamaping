@@ -43,6 +43,7 @@
 //   a segment, and a small round green head. The tiny dark dots some
 //   descriptions mention are too small to show at this size.
 
+import { vectorLength } from '../sim/vectorLength';
 import { LONG_BODY, SLENDER_BODY, STOUT_BODY, THIN_BODY, THREAD_BODY, type SoftBody } from '../sim/softCrowd';
 
 // Named knobs of the look.
@@ -114,7 +115,50 @@ export type LarvaLook = {
   skin?: LarvaSkin;
   // The snake's pattern; `plain` when left out.
   pattern?: SnakePattern;
+  // Which marks to paint; `all` when left out. The GPU mesh paints its
+  // picture in two layers: `body` (the fill, the outline and every mark
+  // that is a share of the body's colour; tinted per body) and `marks`
+  // (only the marks in a fixed colour: the caterpillar's yellow lines and
+  // its back's light, the parasite's white lines, the snake's sheen and
+  // eyes; not tinted). The larva keeps its light band in `body`.
+  layer?: PaintLayer;
 };
+
+export type PaintLayer = 'all' | 'body' | 'marks';
+
+// How the dots' crawlers are drawn (`?crawldraw=`). Default `gl` since
+// 2026-12-26 (spec `Proposed: the GPU drawing of the crawlers as the
+// default`); `shared` and `legacy` stay as comparison switches.
+// `shared` (2026-12-26): the outline takes a corner about every
+// `OUTLINE_STEP_PX` device pixels instead of at every sample (the cost of
+// a fill, clip or stroke grows with its corners); a body drawn in one piece
+// fills, clips and strokes one outline; the larva's rings are one stroke.
+// Pixel for pixel the same at 3 device pixels per unit; below, edges move
+// by less than a pixel. `legacy`: every sample, a path per use, a stroke
+// per ring. Measured on the phone:
+// `docs/perf-results/2026-12-26-crawlers-phone.md`.
+// `gl` (2026-12-26, built as a trial; spec `Proposed: the crawlers drawn
+// on the GPU, a trial`): skin `Larva` on the dots is drawn by
+// `crawlerMesh.ts`; since 2026-12-26 also `Caterpillar`, `Snake` and
+// `Parasite` (spec `Proposed: `Caterpillar`, `Snake` and `Parasite` drawn
+// on the GPU`), and since 2026-12-27 `Plain`, its rings below `Rim %` 100
+// included (spec `Proposed: the rings cut out on the GPU`). The Ball's
+// crawler is always drawn here, as with `shared`.
+export type CrawlerDrawing = 'shared' | 'legacy' | 'gl';
+let crawlerDrawing: CrawlerDrawing = 'gl';
+
+export function setCrawlerDrawing(drawing: CrawlerDrawing) {
+  crawlerDrawing = drawing;
+}
+
+export function getCrawlerDrawing(): CrawlerDrawing {
+  return crawlerDrawing;
+}
+
+export function crawlerDrawingFromParams(params: URLSearchParams): CrawlerDrawing {
+  const value = params.get('crawldraw')?.trim().toLowerCase();
+  return value === 'legacy' || value === 'shared' ? value : 'gl';
+}
 
 export type LarvaForm = 'round' | 'slender' | 'long' | 'thin' | 'thread';
 export type LarvaSkin = 'larva' | 'parasite' | 'snake' | 'caterpillar';
@@ -163,6 +207,17 @@ export function larvaTone(skin: LarvaSkin, pattern: SnakePattern, random: () => 
   const shade = 0.9 + random() * 0.1;
   const warm = random() * 14;
   return [Math.round(236 * shade), Math.round((226 - warm * 0.4) * shade), Math.round((200 - warm) * shade)];
+}
+
+// The brightest tone `larvaTone` can give each skin, channel by channel:
+// the GPU mesh paints its picture at this tone and tints each body by its
+// own tone over it, so every tint is at most 1 (spec `Proposed:
+// `Caterpillar`, `Snake` and `Parasite` drawn on the GPU`).
+export function larvaReferenceTone(skin: LarvaSkin, pattern: SnakePattern): [number, number, number] {
+  if (skin === 'parasite') return [240, 236, 226];
+  if (skin === 'caterpillar') return [Math.round((108 + 18) * 1.05), Math.round(156 * 1.05), Math.round(70 * 1.05)];
+  if (skin === 'snake') return SNAKE_TONE[pattern].map((c) => Math.min(Math.round(c * 1.1), 255)) as [number, number, number];
+  return [236, 226, 200];
 }
 
 // Half-width along the body, `u` from nose (0) to tail (1), in radii.
@@ -251,7 +306,7 @@ function spine(joints: Float64Array, index: number, radius: number, count: numbe
   const hy = joints[base + 1];
   let dx = hx - joints[base + 2];
   let dy = hy - joints[base + 3];
-  const length = Math.hypot(dx, dy) || 1;
+  const length = vectorLength(dx, dy) || 1;
   dx /= length;
   dy /= length;
   const points = [hx + dx * nose * radius, hy + dy * nose * radius];
@@ -265,7 +320,7 @@ function spine(joints: Float64Array, index: number, radius: number, count: numbe
 function sampler(points: number[]) {
   const lengths = [0];
   for (let k = 2; k < points.length; k += 2) {
-    lengths.push(lengths[lengths.length - 1] + Math.hypot(points[k] - points[k - 2], points[k + 1] - points[k - 1]));
+    lengths.push(lengths[lengths.length - 1] + vectorLength(points[k] - points[k - 2], points[k + 1] - points[k - 1]));
   }
   const total = lengths[lengths.length - 1] || 1;
   return (s: number) => {
@@ -284,6 +339,70 @@ function sampler(points: number[]) {
   };
 }
 
+// One body laid out along its spine: for each sample `k` (nose 0 to tail
+// `n`), its spine point, unit normal and half-width (world units). Shared
+// by the canvas drawing below and the GPU mesh (`crawlerMesh.ts`).
+export type LarvaLayout = {
+  n: number;
+  centre: number[];
+  normals: number[];
+  widths: number[];
+  // The form's width factor for this skin (radii of the half-width per
+  // `slender` half-width), as the painting uses it.
+  wide: number;
+};
+
+export function larvaLayout(
+  joints: Float64Array,
+  index: number,
+  radius: number,
+  form: LarvaForm,
+  skin: LarvaSkin,
+  squirm: number,
+  waves: boolean,
+): LarvaLayout {
+  const at = sampler(spine(joints, index, radius, LARVA_BODY[form].joints, NOSE[form]));
+  const along = ALONG[form];
+  const ends = ENDS[form];
+  const n = SAMPLES_OF[form];
+  const show = waves ? 1 : 0;
+  const widthOf = skin === 'parasite'
+    ? (u: number) => parasiteWidth(u, ends)
+    : skin === 'snake'
+      ? (u: number) => snakeWidth(u, ends)
+      : (u: number) => slenderWidth(u, along);
+  const samples = form === 'round' && skin === 'larva' ? null : slenderSquirm(n, squirm, along, show, widthOf);
+  // The ringed larva keeps the widths it always had; the smooth skins
+  // follow the form's width. On `thin` and `thread` the larva is as wide
+  // as they are.
+  const wide = skin === 'larva' ? (form === 'thin' || form === 'thread' ? 0.5 : 1) : WIDE[form];
+  const centre: number[] = [];
+  const normals: number[] = [];
+  const widths: number[] = [];
+  for (let k = 0; k <= n; k += 1) {
+    // The wave runs toward the head (u falling) as time goes on.
+    const { s, w: share } = samples ? samples[k] : roundSquirm(k / n, squirm, show);
+    const p = at(s);
+    centre.push(p.x, p.y);
+    normals.push(p.nx, p.ny);
+    widths.push(share * wide * radius);
+  }
+  return { n, centre, normals, widths, wide };
+}
+
+// A laid-out body's whole outline, every sample a corner (for the GPU
+// mesh's shadow picture, painted once).
+export function larvaOutline({ n, centre, normals, widths }: LarvaLayout) {
+  const left: number[] = [];
+  const right: number[] = [];
+  for (let k = 0; k <= n; k += 1) {
+    const w = widths[k];
+    left.push(centre[k * 2] + normals[k * 2] * w, centre[k * 2 + 1] + normals[k * 2 + 1] * w);
+    right.push(centre[k * 2] - normals[k * 2] * w, centre[k * 2 + 1] - normals[k * 2 + 1] * w);
+  }
+  return ribbon({ left, right, centre, widths }, 0, n, true);
+}
+
 export function drawLarva(
   ctx: CanvasRenderingContext2D,
   joints: Float64Array,
@@ -293,37 +412,15 @@ export function drawLarva(
 ) {
   const form = look.form ?? 'slender';
   const skin = look.skin ?? 'larva';
-  const at = sampler(spine(joints, index, radius, LARVA_BODY[form].joints, NOSE[form]));
-  const wave = look.squirm;
   const along = ALONG[form];
   const ends = ENDS[form];
-  const n = SAMPLES_OF[form];
-  const show = look.waves === false ? 0 : 1;
-  const widthOf = skin === 'parasite'
-    ? (u: number) => parasiteWidth(u, ends)
-    : skin === 'snake'
-      ? (u: number) => snakeWidth(u, ends)
-      : (u: number) => slenderWidth(u, along);
-  const samples = form === 'round' && skin === 'larva' ? null : slenderSquirm(n, wave, along, show, widthOf);
-  // The ringed larva keeps the widths it always had; the smooth skins
-  // follow the form's width. On `thin` and `thread` the larva is as wide
-  // as they are.
-  const wide = skin === 'larva' ? (form === 'thin' || form === 'thread' ? 0.5 : 1) : WIDE[form];
+  const { n, centre, normals, widths, wide } = larvaLayout(joints, index, radius, form, skin, look.squirm, look.waves !== false);
   const left: number[] = [];
   const right: number[] = [];
-  const centre: number[] = [];
-  const normals: number[] = [];
-  const widths: number[] = [];
   for (let k = 0; k <= n; k += 1) {
-    // The wave runs toward the head (u falling) as time goes on.
-    const { s, w: share } = samples ? samples[k] : roundSquirm(k / n, wave, show);
-    const w = share * wide * radius;
-    const p = at(s);
-    centre.push(p.x, p.y);
-    normals.push(p.nx, p.ny);
-    widths.push(w);
-    left.push(p.x + p.nx * w, p.y + p.ny * w);
-    right.push(p.x - p.nx * w, p.y - p.ny * w);
+    const w = widths[k];
+    left.push(centre[k * 2] + normals[k * 2] * w, centre[k * 2 + 1] + normals[k * 2 + 1] * w);
+    right.push(centre[k * 2] - normals[k * 2] * w, centre[k * 2 + 1] - normals[k * 2 + 1] * w);
   }
 
   ctx.save();
@@ -337,7 +434,8 @@ export function drawLarva(
     ctx.translate(-cx, -cy);
   }
 
-  const body: Body = { left, right, centre, widths };
+  const lengthPx = (LARVA_BODY[form].joints - 1) * LARVA_BODY[form].spacing * radius * look.pixelRatio;
+  const body: Body = { left, right, centre, widths, stride: outlineStride(lengthPx, n) };
   const trunk = SLENDER_WIDTH * (skin === 'larva' && form === 'round' ? LARVA_WIDTH / SLENDER_WIDTH : 1) * wide * radius;
   const outline = ribbon(body, 0, n, true);
 
@@ -349,9 +447,10 @@ export function drawLarva(
     ctx.shadowOffsetX = TOP_SHADOW_OFFSET * 0.6 * radius * scale;
     ctx.shadowOffsetY = TOP_SHADOW_OFFSET * radius * scale;
   }
+  const layer = look.layer ?? 'all';
   const fill = skin === 'parasite' ? `rgba(${r}, ${g}, ${b}, ${PARASITE_ALPHA})` : `rgb(${r}, ${g}, ${b})`;
   ctx.fillStyle = fill;
-  ctx.fill(outline);
+  if (layer !== 'marks') ctx.fill(outline);
   ctx.shadowColor = 'transparent';
 
   // A body lying over itself is drawn in pieces from the tail to the head,
@@ -364,24 +463,27 @@ export function drawLarva(
   for (let piece = pieces - 1; piece >= 0; piece -= 1) {
     const from = Math.round((piece / pieces) * n);
     const to = Math.round(((piece + 1) / pieces) * n);
-    if (pieces > 1) {
+    if (pieces > 1 && layer !== 'marks') {
       // One sample more toward the head, under the piece drawn next in the
       // same colour, so no seam shows between pieces.
       ctx.fill(ribbon(body, Math.max(from - 1, 0), to, true));
     }
+    // In one piece the clip and the stroke follow the outline itself.
+    const whole = pieces === 1 && crawlerDrawing !== 'legacy';
     ctx.save();
-    ctx.clip(ribbon(body, from, to, true));
-    const strip: Strip = { ctx, centre, normals, widths, from, to };
+    ctx.clip(whole ? outline : ribbon(body, from, to, true));
+    const strip: Strip = { ctx, centre, normals, widths, from, to, layer };
     if (skin === 'parasite') {
       paintParasite(strip, trunk, ends, r, g, b);
     } else if (skin === 'snake') {
       paintSnake(strip, trunk, look.pattern ?? 'plain', ends, r, g, b);
     } else if (skin === 'caterpillar') {
       paintCaterpillar(strip, trunk, along, ends, r, g, b);
-    } else {
-      paintLarva(strip, { left, right }, trunk, radius * wide, form, along, pieces > 1, r, g, b);
+    } else if (layer !== 'marks') {
+      paintLarva(strip, { left, right, stride: body.stride }, trunk, radius * wide, form, along, pieces > 1, r, g, b);
     }
     ctx.restore();
+    if (layer === 'marks') continue;
 
     // The outline along the sides and the true ends only; the parasite's
     // faint, as a thin wet skin.
@@ -392,7 +494,7 @@ export function drawLarva(
         ? `rgba(${r * 0.45 | 0}, ${g * 0.5 | 0}, ${b * 0.35 | 0}, 0.45)`
         : `rgba(${r * 0.4 | 0}, ${g * 0.35 | 0}, ${b * 0.3 | 0}, 0.7)`;
     ctx.lineWidth = skin === 'larva' ? Math.max(radius * wide * 0.06, 0.6) : Math.max(trunk * 0.14, 0.5);
-    ctx.stroke(ribbon(body, from, to, false));
+    ctx.stroke(whole ? outline : ribbon(body, from, to, false));
   }
   ctx.restore();
 }
@@ -429,6 +531,54 @@ function capsuleWidth() {
   return SLENDER_WIDTH;
 }
 
+// A `Plain` body laid out along its spine, as `larvaLayout` lays out the
+// skins, with per sample how bunched it is: -1 fully stretched to 1 fully
+// bunched (for `shade`). Shared by the canvas drawing below and the GPU
+// mesh (`crawlerMesh.ts`).
+export type PlainLayout = LarvaLayout & { bunch: number[] };
+
+export function plainLayout(
+  joints: Float64Array,
+  index: number,
+  radius: number,
+  form: LarvaForm,
+  squirm: number,
+  squirmLook: PlainSquirm,
+  outline: PlainOutline = 'capsule',
+): PlainLayout {
+  const along = ALONG[form];
+  const n = SAMPLES_OF[form];
+  const at = sampler(spine(joints, index, radius, LARVA_BODY[form].joints, PLAIN_NOSE));
+  const widthOf = outline === 'tapered'
+    ? (u: number) => parasiteWidth(u, ENDS[form])
+    : outline === 'slender' ? (u: number) => slenderWidth(u, along) : capsuleWidth;
+  const show = squirmLook === 'off' ? 0 : 1;
+  const samples = slenderSquirm(n, squirm, along, show, widthOf);
+  const wide = WIDE[form];
+  const centre: number[] = [];
+  const normals: number[] = [];
+  const widths: number[] = [];
+  const bunch: number[] = [];
+  for (let k = 0; k <= n; k += 1) {
+    const { s, w: share } = samples[k];
+    const base = widthOf(k / n);
+    const p = at(s);
+    centre.push(p.x, p.y);
+    normals.push(p.nx, p.ny);
+    widths.push(share * wide * radius);
+    // width ~ 1 / sqrt(stretch), so stretch = (base / share)^2.
+    const stretch = base > 0 && share > 0 ? (base / share) ** 2 : 1;
+    bunch.push(Math.max(-1, Math.min(1, (1 - stretch) / SLENDER_BUNCH)));
+  }
+  return { n, centre, normals, widths, wide, bunch };
+}
+
+// The ring's full stroke width for `Rim %` below 100 (half of it lies
+// inside the outline, where the stroke is clipped), world units.
+export function plainRimWidth(form: LarvaForm, radius: number, rim: number) {
+  return 2 * SLENDER_WIDTH * WIDE[form] * radius * (rim / 100);
+}
+
 export function drawPlainCrawler(
   ctx: CanvasRenderingContext2D,
   joints: Float64Array,
@@ -437,33 +587,14 @@ export function drawPlainCrawler(
   look: PlainLook,
 ) {
   const { form } = look;
-  const along = ALONG[form];
-  const n = SAMPLES_OF[form];
-  const at = sampler(spine(joints, index, radius, LARVA_BODY[form].joints, PLAIN_NOSE));
-  const widthOf = look.outline === 'tapered'
-    ? (u: number) => parasiteWidth(u, ENDS[form])
-    : look.outline === 'slender' ? (u: number) => slenderWidth(u, along) : capsuleWidth;
-  const show = look.squirmLook === 'off' ? 0 : 1;
-  const samples = slenderSquirm(n, look.squirm, along, show, widthOf);
+  const { n, centre, normals, widths, bunch } = plainLayout(joints, index, radius, form, look.squirm, look.squirmLook, look.outline);
   const wide = WIDE[form];
   const left: number[] = [];
   const right: number[] = [];
-  const centre: number[] = [];
-  const widths: number[] = [];
-  // Per sample: -1 fully stretched to 1 fully bunched, for `shade`.
-  const bunch: number[] = [];
   for (let k = 0; k <= n; k += 1) {
-    const { s, w: share } = samples[k];
-    const base = widthOf(k / n);
-    const w = share * wide * radius;
-    const p = at(s);
-    centre.push(p.x, p.y);
-    widths.push(w);
-    left.push(p.x + p.nx * w, p.y + p.ny * w);
-    right.push(p.x - p.nx * w, p.y - p.ny * w);
-    // width ~ 1 / sqrt(stretch), so stretch = (base / share)^2.
-    const stretch = base > 0 && share > 0 ? (base / share) ** 2 : 1;
-    bunch.push(Math.max(-1, Math.min(1, (1 - stretch) / SLENDER_BUNCH)));
+    const w = widths[k];
+    left.push(centre[k * 2] + normals[k * 2] * w, centre[k * 2 + 1] + normals[k * 2 + 1] * w);
+    right.push(centre[k * 2] - normals[k * 2] * w, centre[k * 2 + 1] - normals[k * 2 + 1] * w);
   }
 
   ctx.save();
@@ -479,12 +610,17 @@ export function drawPlainCrawler(
   const r = (look.colour >> 16) & 255;
   const g = (look.colour >> 8) & 255;
   const b = look.colour & 255;
-  const body: Body = { left, right, centre, widths };
+  const lengthPx = (LARVA_BODY[form].joints - 1) * LARVA_BODY[form].spacing * radius * look.pixelRatio;
+  const body: Body = { left, right, centre, widths, stride: outlineStride(lengthPx, n) };
   const trunk = SLENDER_WIDTH * wide * radius;
   const filled = look.rim >= 100;
-  const rimWidth = 2 * trunk * (look.rim / 100);
+  const rimWidth = plainRimWidth(form, radius, look.rim);
   const fill = `rgb(${r}, ${g}, ${b})`;
 
+  // The whole outline, built once when it is needed more than once.
+  const shared = crawlerDrawing !== 'legacy';
+  let wholeOutline: Path2D | null = null;
+  const outlineOf = () => (wholeOutline ??= ribbon(body, 0, n, true));
   // The shadow of the one on top, cast by the whole outline once.
   if (look.shadow && look.lift > 0) {
     const scale = look.pixelRatio;
@@ -493,7 +629,7 @@ export function drawPlainCrawler(
     ctx.shadowBlur = TOP_SHADOW_BLUR * radius * scale;
     ctx.shadowOffsetX = TOP_SHADOW_OFFSET * 0.6 * radius * scale;
     ctx.shadowOffsetY = TOP_SHADOW_OFFSET * radius * scale;
-    const outline = ribbon(body, 0, n, true);
+    const outline = shared ? outlineOf() : ribbon(body, 0, n, true);
     if (filled) {
       ctx.fillStyle = fill;
       ctx.fill(outline);
@@ -514,7 +650,8 @@ export function drawPlainCrawler(
   for (let piece = pieces - 1; piece >= 0; piece -= 1) {
     const from = Math.round((piece / pieces) * n);
     const to = Math.round(((piece + 1) / pieces) * n);
-    const part = ribbon(body, Math.max(from - (pieces > 1 ? 1 : 0), 0), to, true);
+    const whole = pieces === 1 && shared;
+    const part = whole ? outlineOf() : ribbon(body, Math.max(from - (pieces > 1 ? 1 : 0), 0), to, true);
     ctx.save();
     ctx.clip(part);
     if (filled && look.squirmLook === 'shade') {
@@ -532,13 +669,13 @@ export function drawPlainCrawler(
       ctx.strokeStyle = fill;
       ctx.lineWidth = rimWidth;
       ctx.lineJoin = 'round';
-      ctx.stroke(ribbon(body, from, to, false));
+      ctx.stroke(whole ? part : ribbon(body, from, to, false));
     }
     ctx.restore();
     if (look.edge) {
       ctx.strokeStyle = `rgba(${r * 0.45 | 0}, ${g * 0.45 | 0}, ${b * 0.45 | 0}, 0.6)`;
       ctx.lineWidth = Math.max(trunk * 0.14, 0.5);
-      ctx.stroke(ribbon(body, from, to, false));
+      ctx.stroke(whole ? part : ribbon(body, from, to, false));
     }
   }
   ctx.restore();
@@ -558,6 +695,16 @@ function shaded(r: number, g: number, b: number, m: number) {
   const t = PLAIN_SHADE * Math.abs(m);
   const to = m > 0 ? 255 : 0;
   return `rgb(${(r + (to - r) * t) | 0}, ${(g + (to - g) * t) | 0}, ${(b + (to - b) * t) | 0})`;
+}
+
+// The same as one 0xrrggbb number (for the GPU mesh's vertex colours).
+export function plainShaded(colour: number, m: number) {
+  const t = PLAIN_SHADE * Math.abs(m);
+  const to = m > 0 ? 255 : 0;
+  const r = (colour >> 16) & 255;
+  const g = (colour >> 8) & 255;
+  const b = colour & 255;
+  return (((r + (to - r) * t) | 0) << 16) | (((g + (to - g) * t) | 0) << 8) | ((b + (to - b) * t) | 0);
 }
 
 // The `shade` look as the body's fill: lighter where the body bunches,
@@ -597,24 +744,42 @@ function shadeBands(
 
 // Pieces a body lying over itself is drawn in: each short enough not to
 // cover itself.
-const SELF_PIECES = 4;
+export const SELF_PIECES = 4;
 
-type Body = { left: number[]; right: number[]; centre: number[]; widths: number[] };
+// `stride`: the outline takes every `stride`-th sample (and always both
+// ends of a run), so on a small screen a path has no more corners than
+// show. The samples themselves, and every mark placed on them, stay.
+type Body = { left: number[]; right: number[]; centre: number[]; widths: number[]; stride?: number };
+
+// About how far apart, in device pixels, the outline's corners lie at most
+// when the samples lie closer than that (`?crawldraw=legacy`: every sample).
+export const OUTLINE_STEP_PX = 2.5;
+// The most samples one corner of the outline stands for.
+const MAX_STRIDE = 4;
+
+// The stride for a body `lengthPx` device pixels long drawn with `n` samples.
+export function outlineStride(lengthPx: number, n: number) {
+  if (crawlerDrawing === 'legacy' || !(lengthPx > 0)) return 1;
+  return Math.max(1, Math.min(MAX_STRIDE, Math.floor(OUTLINE_STEP_PX / (lengthPx / n))));
+}
 
 // The outline of samples `from` to `to`: down the left side, round the tail
 // if it is there, up the right side, round the nose if it is there. Closed
 // for filling; open, the cut ends are left out, for stroking.
-function ribbon({ left, right, centre, widths }: Body, from: number, to: number, closed: boolean) {
+function ribbon({ left, right, centre, widths, stride = 1 }: Body, from: number, to: number, closed: boolean) {
   const n = widths.length - 1;
   const path = new Path2D();
   path.moveTo(left[from * 2], left[from * 2 + 1]);
-  for (let k = from + 1; k <= to; k += 1) path.lineTo(left[k * 2], left[k * 2 + 1]);
+  for (let k = from + stride; k < to; k += stride) path.lineTo(left[k * 2], left[k * 2 + 1]);
+  if (to > from) path.lineTo(left[to * 2], left[to * 2 + 1]);
   if (to === n) {
     cap(path, centre, left, widths, n, n - 1);
   } else if (!closed) {
     path.moveTo(right[to * 2], right[to * 2 + 1]);
   }
-  for (let k = to; k >= from; k -= 1) path.lineTo(right[k * 2], right[k * 2 + 1]);
+  path.lineTo(right[to * 2], right[to * 2 + 1]);
+  for (let k = to - stride; k > from; k -= stride) path.lineTo(right[k * 2], right[k * 2 + 1]);
+  if (to > from) path.lineTo(right[from * 2], right[from * 2 + 1]);
   if (from === 0) {
     cap(path, centre, right, widths, 0, 1);
   }
@@ -623,8 +788,8 @@ function ribbon({ left, right, centre, widths }: Body, from: number, to: number,
 }
 
 // Whether two parts of the body at least a fifth of its length apart
-// overlap.
-function crossesItself({ centre, widths }: Body) {
+// overlap (also the GPU mesh's, for the rings' cut-out).
+export function crossesItself({ centre, widths }: Pick<Body, 'centre' | 'widths'>) {
   const n = widths.length - 1;
   const apart = n / 5;
   for (let a = 0; a <= n; a += 2) {
@@ -684,10 +849,11 @@ function cap(path: Path2D, centre: number[], side: number[], widths: number[], e
   path.arc(cx, cy, widths[end], from, from + Math.PI, !outward);
 }
 
-function strokeAlong(ctx: CanvasRenderingContext2D, points: number[], from: number, to: number, width: number, colour: string) {
+function strokeAlong(ctx: CanvasRenderingContext2D, points: number[], from: number, to: number, width: number, colour: string, stride = 1) {
   ctx.beginPath();
   ctx.moveTo(points[from * 2], points[from * 2 + 1]);
-  for (let k = from + 1; k <= to; k += 1) ctx.lineTo(points[k * 2], points[k * 2 + 1]);
+  for (let k = from + stride; k < to; k += stride) ctx.lineTo(points[k * 2], points[k * 2 + 1]);
+  if (to > from) ctx.lineTo(points[to * 2], points[to * 2 + 1]);
   ctx.lineWidth = width;
   ctx.strokeStyle = colour;
   ctx.stroke();
@@ -701,7 +867,14 @@ type Strip = {
   widths: number[];
   from: number;
   to: number;
+  // Which marks to paint (`LarvaLook.layer`).
+  layer: PaintLayer;
 };
+
+// Whether a strip paints the marks that are a share of the body's colour,
+// and those in a fixed colour.
+const bodyMarks = (strip: Strip) => strip.layer !== 'marks';
+const fixedMarks = (strip: Strip) => strip.layer !== 'body';
 
 // A line along the body at `off` of the half-width from the middle (+ to
 // the left), between arc shares `u0` and `u1`, with its strength faded by
@@ -761,7 +934,8 @@ function paintParasite(strip: Strip, trunk: number, e: number, r: number, g: num
   const head = (x: number) => x * e;
   const tail = (x: number) => 1 - (1 - x) * e;
   const ends = (u: number) => smooth((u - head(0.06)) / head(0.12)) * smooth((tail(0.95) - u) / head(0.15));
-  lineAlong(strip, 0, head(0.06), tail(0.95), trunk * 0.6, (a) => `rgba(${r * 0.66 | 0}, ${g * 0.62 | 0}, ${b * 0.55 | 0}, ${a})`, 0.45, ends);
+  if (bodyMarks(strip)) lineAlong(strip, 0, head(0.06), tail(0.95), trunk * 0.6, (a) => `rgba(${r * 0.66 | 0}, ${g * 0.62 | 0}, ${b * 0.55 | 0}, ${a})`, 0.45, ends);
+  if (!fixedMarks(strip)) return;
   lineAlong(strip, 0, head(0.1), head(0.17), trunk * 0.95, (a) => `rgba(255, 252, 242, ${a})`, 0.24);
   lineAlong(strip, 0.5, head(0.05), tail(0.96), Math.max(trunk * 0.22, 0.5), (a) => `rgba(255, 255, 255, ${a})`, 0.4, ends);
 }
@@ -772,19 +946,22 @@ function paintSnake(strip: Strip, trunk: number, pattern: SnakePattern, e: numbe
   const dark = (share: number) => (a: number) => `rgba(${r * share | 0}, ${g * share | 0}, ${b * share | 0}, ${a})`;
   const head = SNAKE_HEAD * e;
   const toTip = (u: number) => smooth((1 - 0.005 * e - u) / (0.1 * e));
-  if (pattern === 'plain') {
+  // The pattern is a share of the body's colour (not in the `marks` layer).
+  const patterned = bodyMarks(strip);
+  if (patterned && pattern === 'plain') {
     // Olive above, lighter at the sides; four stripes just hinted.
     lineAlong(strip, 0, 0.02 * e, 1, trunk * 1.1, dark(0.75), 0.35, toTip);
     for (const off of [-0.85, 0.85]) lineAlong(strip, off, 0.05 * e, 1, trunk * 0.35, (a) => `rgba(${Math.min(r * 1.35, 255) | 0}, ${Math.min(g * 1.3, 255) | 0}, ${Math.min(b * 1.25, 255) | 0}, ${a})`, 0.35, toTip);
     for (const off of [-0.62, -0.25, 0.25, 0.62]) lineAlong(strip, off, head, 1, trunk * 0.16, dark(0.5), 0.18, toTip);
-  } else if (pattern === 'stripes') {
+  } else if (patterned && pattern === 'stripes') {
     // The stripes start behind the head, as they do on the real snake.
     const neck = (u: number) => smooth((u - head) / (0.05 * e)) * toTip(u);
     // Three lines (user, 2026-12-20: four blur into one on a thin body).
     for (const off of [-0.56, 0, 0.56]) lineAlong(strip, off, head, 1, trunk * 0.26, dark(0.25), 0.7, neck);
-  } else {
+  } else if (patterned) {
     paintCoins(strip, e, r, g, b);
   }
+  if (!fixedMarks(strip)) return;
   // The sheen: a faint, broad light down one side of the back.
   lineAlong(strip, 0.32, 0.01 * e, 1, trunk * 0.32, (a) => `rgba(255, 252, 235, ${a})`, 0.14, toTip);
   if (strip.from === 0) {
@@ -816,7 +993,7 @@ function paintCaterpillar(strip: Strip, trunk: number, along: number, e: number,
   const count = widths.length - 1;
   const tail = (x: number) => 1 - (1 - x) * e;
   const ends = (u: number) => smooth((u - 0.06 * e) / (0.06 * e)) * smooth((tail(0.97) - u) / (0.06 * e));
-  lineAlong(strip, 0, 0.04 * e, tail(0.98), trunk * 1.1, (a) => `rgba(220, 240, 170, ${a})`, 0.12, ends);
+  if (fixedMarks(strip)) lineAlong(strip, 0, 0.04 * e, tail(0.98), trunk * 1.1, (a) => `rgba(220, 240, 170, ${a})`, 0.12, ends);
   const segments = CATERPILLAR_SEGMENTS * along;
   const head = 0.06 / along;
   const at = (k: number, off: number) => [
@@ -824,40 +1001,44 @@ function paintCaterpillar(strip: Strip, trunk: number, along: number, e: number,
     centre[k * 2 + 1] + normals[k * 2 + 1] * widths[k] * off,
   ];
   // The creases, in one stroke.
-  ctx.beginPath();
-  for (let n = 1; n < segments; n += 1) {
-    const k = Math.round((head + (n / segments) * (1 - head)) * count);
-    if (k < from || k > to) continue;
-    const [ax, ay] = at(k, 0.9);
-    const [bx, by] = at(k, -0.9);
-    ctx.moveTo(ax, ay);
-    ctx.lineTo(bx, by);
+  if (bodyMarks(strip)) {
+    ctx.beginPath();
+    for (let n = 1; n < segments; n += 1) {
+      const k = Math.round((head + (n / segments) * (1 - head)) * count);
+      if (k < from || k > to) continue;
+      const [ax, ay] = at(k, 0.9);
+      const [bx, by] = at(k, -0.9);
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
   }
   ctx.lineWidth = Math.max(trunk * 0.08, 0.5);
   ctx.strokeStyle = `rgba(${r * 0.55 | 0}, ${g * 0.62 | 0}, ${b * 0.4 | 0}, 0.22)`;
   ctx.stroke();
-  lineAlong(strip, 0, 0.08 * e, tail(0.96), Math.max(trunk * 0.14, 0.5), (a) => `rgba(236, 220, 96, ${a})`, 0.45, ends);
-  // The side dashes, in one stroke: one in the middle of each segment.
-  ctx.beginPath();
-  for (let n = 0; n < segments - 1; n += 1) {
-    const mid = head + ((n + 0.5) / segments) * (1 - head);
-    const half = ((CATERPILLAR_DASH / 2) / segments) * (1 - head);
-    const k0 = Math.max(from, Math.round((mid - half) * count));
-    const k1 = Math.min(to, Math.round((mid + half) * count));
-    if (k1 <= k0) continue;
-    for (const side of [-1, 1]) {
-      for (let k = k0; k <= k1; k += 1) {
-        const [x, y] = at(k, CATERPILLAR_DASH_OFF * side);
-        if (k === k0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+  }
+  if (fixedMarks(strip)) {
+    lineAlong(strip, 0, 0.08 * e, tail(0.96), Math.max(trunk * 0.14, 0.5), (a) => `rgba(236, 220, 96, ${a})`, 0.45, ends);
+    // The side dashes, in one stroke: one in the middle of each segment.
+    ctx.beginPath();
+    for (let n = 0; n < segments - 1; n += 1) {
+      const mid = head + ((n + 0.5) / segments) * (1 - head);
+      const half = ((CATERPILLAR_DASH / 2) / segments) * (1 - head);
+      const k0 = Math.max(from, Math.round((mid - half) * count));
+      const k1 = Math.min(to, Math.round((mid + half) * count));
+      if (k1 <= k0) continue;
+      for (const side of [-1, 1]) {
+        for (let k = k0; k <= k1; k += 1) {
+          const [x, y] = at(k, CATERPILLAR_DASH_OFF * side);
+          if (k === k0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
       }
-    }
   }
   ctx.lineCap = 'round';
   ctx.lineWidth = Math.max(trunk * 0.16, 0.5);
   ctx.strokeStyle = 'rgba(240, 222, 100, 0.42)';
   ctx.stroke();
-  if (from === 0) {
+  }
+  if (from === 0 && bodyMarks(strip)) {
     const k = Math.round(head * count);
     const facing = Math.atan2(centre[1] - centre[k * 2 + 1], centre[0] - centre[k * 2]);
     ctx.fillStyle = `rgba(${r * 0.82 | 0}, ${g * 0.86 | 0}, ${b * 0.7 | 0}, 0.8)`;
@@ -900,7 +1081,7 @@ function paintCoins({ ctx, centre, normals, widths, from, to }: Strip, e: number
 // head. `scale`: the radius times the form's width.
 function paintLarva(
   { ctx, centre, widths, from, to }: Strip,
-  { left, right }: { left: number[]; right: number[] },
+  { left, right, stride }: { left: number[]; right: number[]; stride?: number },
   trunk: number,
   scale: number,
   form: LarvaForm,
@@ -914,15 +1095,19 @@ function paintLarva(
   // Rounded back: a light band down the middle, darker flanks.
   ctx.lineCap = inPieces ? 'butt' : 'round';
   ctx.lineJoin = 'round';
-  strokeAlong(ctx, centre, Math.max(from, 2), Math.min(to, count - 1), 1.4 * trunk, `rgba(255, 252, 240, 0.28)`);
+  strokeAlong(ctx, centre, Math.max(from, 2), Math.min(to, count - 1), 1.4 * trunk, `rgba(255, 252, 240, 0.28)`, stride);
   // Rings: short creases across the back.
   ctx.strokeStyle = `rgba(${r * 0.55 | 0}, ${g * 0.5 | 0}, ${b * 0.45 | 0}, 0.4)`;
   ctx.lineWidth = Math.max(scale * 0.07, 0.6);
   const rings = LARVA_RINGS * along;
+  // One stroke for all the rings (`?crawldraw=legacy`: one each); they do
+  // not cross, so they look the same.
+  const oneStroke = crawlerDrawing !== 'legacy';
+  if (oneStroke) ctx.beginPath();
   for (let ring = 1; ring <= rings; ring += 1) {
     const k = Math.round(2 + (ring / (rings + 1)) * (count - 3));
     if (k < from || k >= to) continue;
-    ctx.beginPath();
+    if (!oneStroke) ctx.beginPath();
     ctx.moveTo(left[k * 2], left[k * 2 + 1]);
     ctx.quadraticCurveTo(
       centre[(k - 1) * 2] * 2 - (left[k * 2] + right[k * 2]) / 2,
@@ -930,8 +1115,9 @@ function paintLarva(
       right[k * 2],
       right[k * 2 + 1],
     );
-    ctx.stroke();
+    if (!oneStroke) ctx.stroke();
   }
+  if (oneStroke) ctx.stroke();
   if (from === 0) {
     if (form !== 'round') {
       darkHead(ctx, centre, widths, r, g, b);
